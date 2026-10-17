@@ -1,0 +1,7 @@
+{
+  "name": "sbu-hotspot-panel",
+  "private": true,
+  "scripts": {"build": "esbuild panel/src/main.jsx --bundle --minify --target=safari17 --outfile=build/panel.js"},
+  "dependencies": {"glisse": "1.0.2", "react": "^19.2.0", "react-dom": "^19.2.0"},
+  "devDependencies": {"esbuild": "0.28.2"}
+}
