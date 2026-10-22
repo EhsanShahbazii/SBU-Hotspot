@@ -24,3 +24,16 @@ portal_stats() {
         /connected:/ { duration = cell("connected:") }
         /IP address:/ { address = cell("IP address:") }
         END {
+            if (address !~ /^[0-9A-Fa-f:.]+$/ || length(address) > 45) address = ""
+            if (volume ~ /^[0-9.]+[ A-Za-z]*\/[ ]*[0-9.]+[ A-Za-z]*$/ && duration ~ /^[0-9wdhms]+$/)
+                printf "SBU_STATS\t%s\t%s\t%s\n", volume, duration, address
+        }
+    '
+}
+
+internet_ok() {
+    local page
+    page=$(curl -q "${curl_opts[@]}" --max-time 3 https://captive.apple.com/hotspot-detect.html) || return 1
+    [[ $page == *'<TITLE>Success</TITLE>'* && $page == *'<BODY>Success</BODY>'* ]]
+}
+
