@@ -37,3 +37,16 @@ internet_ok() {
     [[ $page == *'<TITLE>Success</TITLE>'* && $page == *'<BODY>Success</BODY>'* ]]
 }
 
+logout_portal() {
+    curl -q "${curl_opts[@]}" --output /dev/null "$portal/logout?erase-cookie=on"
+}
+
+login_portal() {
+    local username password result=0
+    load_credentials || return 1
+    printf '%s' "$password" | curl -q "${curl_opts[@]}" --output /dev/null \
+        --data 'dst=&popup=true' --data-urlencode "username=$username" \
+        --data-urlencode 'password@-' "$portal/login" || result=1
+    unset password
+    (( result == 0 )) && signed_in
+}
