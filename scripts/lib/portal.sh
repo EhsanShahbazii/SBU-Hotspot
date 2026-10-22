@@ -11,3 +11,16 @@ signed_in() {
 }
 
 portal_stats() {
+    LC_ALL=C awk '
+        BEGIN { RS = "</tr>" }
+        function cell(label, row) {
+            row = $0
+            if (!sub(".*" label "[[:space:]]*</td>[[:space:]]*<td[^>]*>", "", row)) return ""
+            sub(/<\/td>.*/, "", row)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", row)
+            return row
+        }
+        /bytes up\/down:/ { volume = cell("bytes up/down:") }
+        /connected:/ { duration = cell("connected:") }
+        /IP address:/ { address = cell("IP address:") }
+        END {
