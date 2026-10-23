@@ -20,3 +20,26 @@ vpn_state() {
 }
 
 vpn_change() {
+    local profile=$1 action=$2 expected=$3 state attempt
+    if [[ $profile == custom ]]; then
+        "$vpn_helper" "$action" >/dev/null 2>&1 || return 1
+    elif [[ $profile == happ ]]; then
+        local command=disconnect
+        if [[ $action == start ]]; then command=connect; fi
+        /usr/bin/open -g -b com.happ.www "happ://$command" >/dev/null 2>&1 || return 1
+    else
+        LC_ALL=C scutil --nc "$action" "$profile" >/dev/null 2>&1 || return 1
+    fi
+    for ((attempt=0; attempt<20; attempt++)); do
+        vpn_state "$profile"
+        state=$?
+        (( state == expected )) && return 0
+        sleep 1
+    done
+    return 1
+}
+
+vpn_profiles_up() {
+    local profiles state line
+    if [[ -n $vpn_helper ]]; then
+        vpn_state custom
