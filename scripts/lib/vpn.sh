@@ -89,3 +89,26 @@ vpn_pause() {
         [[ -n $profile ]] || continue
         if ! vpn_change "$profile" stop 1; then
             printf 'Could not confirm VPN disconnect; portal action aborted.\n' >&2
+            return 1
+        fi
+        if [[ " ${vpn_paused[*]} " != *" $profile "* ]]; then vpn_paused+=("$profile"); fi
+        printf 'VPN temporarily disconnected.\n'
+    done <<< "$profiles"
+    return 0
+}
+
+vpn_restore() {
+    local profile
+    local remaining=()
+    for profile in "${vpn_paused[@]}"; do
+        if vpn_state "$profile" || vpn_change "$profile" start 0; then
+            printf 'VPN reconnected.\n'
+        else
+            remaining+=("$profile")
+            printf 'Could not confirm VPN reconnection.\n' >&2
+        fi
+    done
+    vpn_paused=("${remaining[@]}")
+    (( ${#vpn_paused[@]} == 0 )) || return 1
+    vpn_restore_due=0
+}
