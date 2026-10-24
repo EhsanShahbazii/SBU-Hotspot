@@ -43,3 +43,26 @@ vpn_profiles_up() {
     local profiles state line
     if [[ -n $vpn_helper ]]; then
         vpn_state custom
+        state=$?
+        case $state in
+            0) printf 'custom\n' ;;
+            1) return 0 ;;
+            *) return 1 ;;
+        esac
+        return
+    fi
+    if [[ -d /Applications/Happ.app ]]; then
+        vpn_state happ
+        state=$?
+        case $state in
+            0) printf 'happ\n' ;;
+            1) ;;
+            *) return 1 ;;
+        esac
+    fi
+    profiles=$(LC_ALL=C scutil --nc list 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        if [[ $line =~ \((Connected|Connecting|Disconnecting)\)[[:space:]]+([[:xdigit:]-]+) ]]; then
+            [[ ${BASH_REMATCH[1]} == Connected ]] || return 1
+            printf '%s\n' "${BASH_REMATCH[2]}"
+        fi
