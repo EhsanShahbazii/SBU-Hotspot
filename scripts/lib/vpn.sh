@@ -66,3 +66,26 @@ vpn_profiles_up() {
             [[ ${BASH_REMATCH[1]} == Connected ]] || return 1
             printf '%s\n' "${BASH_REMATCH[2]}"
         fi
+    done <<< "$profiles"
+    return 0
+}
+
+vpn_pause() {
+    local profiles profile interfaces
+    profiles=$(vpn_profiles_up) || {
+        printf 'VPN status unknown; portal action aborted.\n' >&2
+        return 1
+    }
+    if [[ -z $profiles && -z $vpn_helper ]]; then
+        interfaces=$(scutil --nwi 2>/dev/null) || return 1
+        interfaces=${interfaces##*Network interfaces:}
+        interfaces=${interfaces%%$'\n'*}
+        if [[ $interfaces =~ (^|[[:space:]])utun[0-9]+($|[[:space:]]) ]]; then
+            printf 'Found an active tunnel that this script cannot control.\n' >&2
+            return 1
+        fi
+    fi
+    while IFS= read -r profile; do
+        [[ -n $profile ]] || continue
+        if ! vpn_change "$profile" stop 1; then
+            printf 'Could not confirm VPN disconnect; portal action aborted.\n' >&2
