@@ -21,3 +21,27 @@ monitor() {
     if [[ -n $reset_at && $clock > $reset_at ]]; then last_day=$today; fi
     printf 'Monitoring active. Press Control-C to stop.\n'
     while (( ! stop_requested )); do
+        read -r today clock < <(date '+%F %H:%M')
+        if (( vpn_restore_due )); then
+            if (( SECONDS >= retry_after )); then
+                vpn_restore
+                retry_after=$((SECONDS + 15))
+            fi
+        elif [[ -n $reset_at && $today != "$last_day" && ( $clock == "$reset_at" || $clock > "$reset_at" ) ]]; then
+            last_day=$today
+            reconnect 'Daily reset.'
+            observation=''
+            failures=0
+            retry_after=$((SECONDS + 45))
+        else
+            if [[ ${SBU_APP_WORKER:-} == 1 ]]; then signed_in --report-stats; else signed_in; fi
+            portal_result=$?
+            if (( portal_result == 0 )) && (( ${#vpn_paused[@]} )); then
+                vpn_restore_due=1
+                vpn_restore
+            elif (( portal_result == 0 )) && internet_ok; then
+                if [[ $observation != online ]]; then printf 'Internet connection is active.\n'; fi
+                observation=online
+                failures=0
+                retry_after=0
+            elif (( portal_result == 2 )) && { ! active_vpn=$(vpn_profiles_up) || [[ -z $active_vpn ]]; }; then
