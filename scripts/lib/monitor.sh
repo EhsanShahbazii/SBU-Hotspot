@@ -45,3 +45,27 @@ monitor() {
                 failures=0
                 retry_after=0
             elif (( portal_result == 2 )) && { ! active_vpn=$(vpn_profiles_up) || [[ -z $active_vpn ]]; }; then
+                if [[ $observation != waiting ]]; then printf 'Portal unreachable; waiting for campus network.\n'; fi
+                observation=waiting
+                failures=0
+            else
+                if [[ $observation != offline ]]; then printf 'Connection lost; checking.\n'; fi
+                observation=offline
+                ((failures += 1))
+                if (( failures >= 2 && SECONDS >= retry_after )); then
+                    reconnect 'Connection lost.'
+                    observation=''
+                    failures=0
+                    retry_after=$((SECONDS + 45))
+                fi
+            fi
+        fi
+        (( stop_requested )) && break
+        if [[ ${SBU_APP_WORKER:-} == 1 ]]; then
+            local tick
+            for ((tick=0; tick<interval && ! stop_requested; tick++)); do sleep 1; done
+        else
+            sleep "$interval"
+        fi
+    done
+}
