@@ -77,3 +77,43 @@ case $mode in
         vpn_pause || exit 1
         if ! logout_portal; then
             vpn_restore
+            die 'Logout request could not reach the portal.'
+        fi
+        printf 'Logout request sent.\n'
+        vpn_restore || exit 1
+        ;;
+    monitor)
+        while (( $# )); do
+            case $1 in
+                --no-schedule) reset_at=''; shift; continue ;;
+                --reset-at|--delay|--interval) (( $# >= 2 )) || die "Missing value for $1." ;;
+                *) die "Unknown option: $1" ;;
+            esac
+            value=$(normalize_digits "$2")
+            case $1 in
+                --reset-at)
+                    [[ $value =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die 'Enter time in 24-hour HH:MM format (e.g. 00:00).'
+                    reset_at=$value ;;
+                --delay|--interval)
+                    [[ $value =~ ^[0-9]{1,4}$ ]] || die 'Seconds must be an integer between 0 and 3600.'
+                    value=$((10#$value))
+                    (( value <= 3600 )) || die 'Maximum allowed value is 3600 seconds.'
+                    if [[ $1 == --delay ]]; then
+                        delay=$value
+                    else
+                        (( value >= 1 )) || die 'Interval must be at least 1 second.'
+                        interval=$value
+                    fi ;;
+            esac
+            shift 2
+        done
+        if ! load_credentials; then
+            printf 'Save your username and password first.\n' >&2
+            exit 78
+        fi
+        unset password
+        monitor
+        ;;
+    help|--help|-h) usage ;;
+    *) die 'Unknown command. Run "./scripts/sbu-hotspot.sh help" for usage.' ;;
+esac
