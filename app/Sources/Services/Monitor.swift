@@ -54,3 +54,60 @@ final class Monitor: ObservableObject {
         let up: UInt64
     }
 
+    @Published private(set) var traffic: Traffic?
+    @Published private(set) var portalStats: PortalStats?
+    @Published private(set) var publicAddress: String?
+    @Published private(set) var pingMilliseconds: Int?
+    private var sample: Sample?
+    private var trafficTimer: Timer?
+    private var lastAddressCheck: TimeInterval?
+    private var addressTask: Task<Void, Never>?
+    @Published var preferences: Preferences
+    @Published var hasCredentials = false
+    @Published var loginStatus: SMAppService.Status = .notRegistered
+    @Published var headline = "آمادهٔ شروع"
+    @Published var detail = "برای اتصال خودکار، شناسهٔ بهشتی و رمزت را ذخیره کن."
+    @Published var health: Health = .idle
+    @Published var saving = false
+    @Published var events: [String] = []
+    let preview: Bool
+    var statusChanged: ((Health) -> Void)?
+    private var worker: Process?
+    private var restart = false
+    private var buffer = Data()
+    private var retry: DispatchWorkItem?
+    private var pendingPreferences: DispatchWorkItem?
+    private var onStopped: (() -> Void)?
+    private let defaults = UserDefaults.standard
+    private let settingsKey = "hotspot-settings-v1"
+    private var previewAccount = (username: "preview.user", password: "saved-preview-password")
+
+    enum Health: String {
+        case idle, working, online, waiting, error
+        var symbol: String {
+            switch self {
+            case .idle: "wifi.slash"
+            case .working: "arrow.trianglehead.clockwise"
+            case .online: "wifi"
+            case .waiting: "wifi.exclamationmark"
+            case .error: "exclamationmark.circle"
+            }
+        }
+    }
+
+    init(preview: Bool = false) {
+        self.preview = preview
+        if !preview, let saved = UserDefaults.standard.data(forKey: "hotspot-settings-v1"),
+           let configuration = try? JSONDecoder().decode(Preferences.self, from: saved) {
+            preferences = configuration
+        } else {
+            preferences = Preferences()
+        }
+        if preview {
+            hasCredentials = true
+            loginStatus = .enabled
+            update(.online, "اینترنت برقرار است", "پایش روشن است و اتصال به‌طور خودکار بررسی می‌شود.")
+            traffic = Traffic(downRate: 238_000, upRate: 17_600)
+            publicAddress = "198.51.100.20"
+            pingMilliseconds = 42
+            receive(Data("SBU_STATS\t14.9 MiB / 186.2 MiB\t53m1s\t192.0.2.10\n".utf8))
