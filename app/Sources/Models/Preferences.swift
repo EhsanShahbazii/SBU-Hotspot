@@ -20,3 +20,26 @@ func persianDigits(_ value: String) -> String {
         }
         return character
     })
+}
+
+struct Preferences: Codable, Equatable {
+    var monitoring = true
+    var nightly = true
+    var hour = 0
+    var minute = 0
+    var delay = 15
+    var interval = 5
+    var vpnHelper = ""
+
+    var arguments: [String] {
+        var result = ["monitor", "--delay", String(delay), "--interval", String(interval)]
+        result += nightly ? ["--reset-at", String(format: "%02d:%02d", hour, minute)] : ["--no-schedule"]
+        if !vpnHelper.isEmpty { result += ["--vpn-helper", vpnHelper] }
+        return result
+    }
+
+    var scheduleLabel: String {
+        guard nightly else { return "خاموش" }
+        return persianDigits(String(format: "%02d:%02d", hour, minute))
+    }
+}
