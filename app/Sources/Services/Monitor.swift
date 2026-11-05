@@ -111,3 +111,60 @@ final class Monitor: ObservableObject {
             publicAddress = "198.51.100.20"
             pingMilliseconds = 42
             receive(Data("SBU_STATS\t14.9 MiB / 186.2 MiB\t53m1s\t192.0.2.10\n".utf8))
+            events = ["Portal login confirmed.", "VPN reconnected."]
+        }
+    }
+
+    func boot() {
+        guard !preview else { return }
+        guard trafficTimer == nil else { return }
+        refreshNetworkReadings()
+        trafficTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.sampleTraffic()
+                self?.refreshNetworkReadings()
+            }
+        }
+        refreshLoginStatus()
+        perform(["__credentials-status"]) { [weak self] status in
+            guard let self else { return }
+            hasCredentials = status == 0
+            start()
+        }
+    }
+
+    func refreshLoginStatus() {
+        if !preview { loginStatus = SMAppService.mainApp.status }
+    }
+
+    func changeLogin(enabled: Bool) {
+        guard !preview else { return }
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSSound.beep()
+        }
+        refreshLoginStatus()
+    }
+
+    func showLoginSettings() {
+        if !preview { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    func saveAccount(username: String, password: String) {
+        guard !saving else { return }
+        let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !username.isEmpty, !password.isEmpty,
+              username.rangeOfCharacter(from: .newlines) == nil,
+              password.rangeOfCharacter(from: .newlines) == nil else {
+            NSSound.beep()
+            return
+        }
+        if preview { previewAccount = (username, password); hasCredentials = true; return }
+        saving = true
+        perform(["setup"], input: "\(username)\n\(password)\n") { [weak self] status in
+            guard let self else { return }
+            saving = false
+            if status == 0 { hasCredentials = true; start() }
+            else { NSSound.beep() }
