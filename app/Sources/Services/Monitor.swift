@@ -281,3 +281,60 @@ final class Monitor: ObservableObject {
         process.standardError = pipe
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            DispatchQueue.main.async { [weak self] in self?.receive(data) }
+        }
+        process.terminationHandler = { [weak self] ended in
+            let status = ended.terminationStatus
+            DispatchQueue.main.async { [weak self] in self?.ended(status) }
+        }
+        do {
+            try process.run()
+            worker = process
+            update(.working, "در حال بررسی اتصال", "در حال بررسی پورتال دانشگاه و دسترسی به اینترنت.")
+        } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            update(.error, "پایش اجرا نشد", "برنامه را ببند و دوباره باز کن.")
+        }
+    }
+
+    private func ended(_ status: Int32) {
+        worker = nil
+        if let onStopped { self.onStopped = nil; onStopped(); return }
+        if status == 78 {
+            hasCredentials = false
+            update(.error, "رمز در دسترس نیست", "اطلاعات ورود را در بخش حساب دانشگاه دوباره ذخیره کن.")
+            return
+        }
+        if restart || !preferences.monitoring {
+            restart = false
+            start()
+            return
+        }
+        update(.waiting, "پایش متوقف شد", "برنامه تا چند ثانیهٔ دیگر دوباره تلاش می‌کند.")
+        let work = DispatchWorkItem { [weak self] in self?.start() }
+        retry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
+    private func receive(_ data: Data) {
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 10) {
+            let line = String(decoding: buffer[..<newline], as: UTF8.self)
+            buffer.removeSubrange(...newline)
+            guard !line.isEmpty else { continue }
+            if line.hasPrefix("SBU_STATS\t") {
+                let fields = line.split(separator: "\t")
+                if (3...4).contains(fields.count),
+                   let stats = PortalStats(volume: String(fields[1]), duration: String(fields[2]),
+                                           address: fields.count == 4 ? String(fields[3]) : nil) {
+                    portalStats = stats
+                }
+                continue
+            }
+            events.insert(line, at: 0)
+            if events.count > 12 { events.removeLast() }
+            if line.contains("Internet connection is active") {
+                update(.online, "اینترنت برقرار است", "پایش روشن است و اتصال به‌طور خودکار بررسی می‌شود.")
+            } else if line.contains("Portal unreachable") {
+                update(.waiting, "منتظر شبکهٔ دانشگاه", "وقتی پورتال در دسترس باشد، پایش ادامه پیدا می‌کند.")
