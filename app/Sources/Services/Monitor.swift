@@ -168,3 +168,60 @@ final class Monitor: ObservableObject {
             saving = false
             if status == 0 { hasCredentials = true; start() }
             else { NSSound.beep() }
+        }
+    }
+
+    func loadAccount(_ completion: @escaping (String, String) -> Void) {
+        guard hasCredentials else { return }
+        if preview { completion(previewAccount.username, previewAccount.password); return }
+        let output = Pipe()
+        perform(["__read-account"], output: output) { status in
+            guard status == 0 else { return }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            guard let account = String(data: data, encoding: .utf8) else { return }
+            let fields = account.split(separator: "\n", maxSplits: 1)
+            guard fields.count == 2 else { return }
+            completion(String(fields[0]), String(fields[1]))
+        }
+    }
+
+    func savePreferences(_ changed: Preferences) {
+        guard preferences != changed else { return }
+        let monitoringChanged = preferences.monitoring != changed.monitoring
+        preferences = changed
+        if preview { return }
+        if let encoded = try? JSONEncoder().encode(changed) { defaults.set(encoded, forKey: settingsKey) }
+        retry?.cancel()
+        pendingPreferences?.cancel()
+        if monitoringChanged {
+            applyPreferences()
+        } else {
+            let work = DispatchWorkItem { [weak self] in self?.applyPreferences() }
+            pendingPreferences = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        }
+    }
+
+    private func applyPreferences() {
+        if let worker {
+            restart = preferences.monitoring
+            kill(worker.processIdentifier, SIGUSR1)
+        } else {
+            start()
+        }
+    }
+
+    func toggleMonitoring() {
+        var changed = preferences
+        changed.monitoring.toggle()
+        savePreferences(changed)
+    }
+
+    func shutdown(_ finished: @escaping () -> Void) {
+        trafficTimer?.invalidate()
+        trafficTimer = nil
+        addressTask?.cancel()
+        addressTask = nil
+        lastAddressCheck = nil
+        retry?.cancel()
+        pendingPreferences?.cancel()
