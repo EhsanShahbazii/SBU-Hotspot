@@ -338,3 +338,60 @@ final class Monitor: ObservableObject {
                 update(.online, "اینترنت برقرار است", "پایش روشن است و اتصال به‌طور خودکار بررسی می‌شود.")
             } else if line.contains("Portal unreachable") {
                 update(.waiting, "منتظر شبکهٔ دانشگاه", "وقتی پورتال در دسترس باشد، پایش ادامه پیدا می‌کند.")
+            } else if line.contains("VPN reconnected") {
+                update(.working, "فیلترشکن دوباره وصل شد", "برنامه در حال بررسی دسترسی به اینترنت است.")
+            } else if line.contains("Portal login confirmed") {
+                update(.working, "ورود به پورتال تأیید شد", "برنامه در حال بررسی دسترسی به اینترنت است.")
+            } else if line.contains("Logging out, waiting") || line.contains("Connection lost; checking") {
+                if line.contains("Logging out, waiting") || line.contains("Connection lost.") { resetTraffic() }
+                update(.working, "در حال بازیابی اتصال", line)
+            } else if line.contains("Login not confirmed") || line.contains("cannot control") || line.contains("Could not confirm") || line.contains("VPN status unknown") {
+                update(.waiting, "اتصال هنوز برقرار نیست", line)
+            }
+        }
+    }
+
+    private func update(_ health: Health, _ headline: String, _ detail: String) {
+        self.health = health
+        self.headline = headline
+        self.detail = detail
+        if health == .online && traffic == nil && !preview { sampleTraffic() }
+        if health == .idle || health == .waiting || health == .error { resetTraffic() }
+        statusChanged?(health)
+    }
+
+    private func resetTraffic() {
+        sample = nil
+        if traffic != nil { traffic = nil }
+        if portalStats != nil { portalStats = nil }
+    }
+
+    private func refreshNetworkReadings() {
+        guard preferences.monitoring, addressTask == nil,
+              let endpoint = URL(string: "https://api64.ipify.org") else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastAddressCheck, now - lastAddressCheck < 8 { return }
+        lastAddressCheck = now
+        addressTask = Task { [weak self] in
+            async let ping = Self.measurePing()
+            let detected = await Self.detectPublicAddress(endpoint)
+            let latency = await ping
+            guard !Task.isCancelled, let self else { return }
+            self.addressTask = nil
+            if let detected, detected != self.publicAddress { self.publicAddress = detected }
+            if latency != self.pingMilliseconds { self.pingMilliseconds = latency }
+        }
+    }
+
+    private static func measurePing() async -> Int? {
+        await withCheckedContinuation { continuation in
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/sbin/ping")
+            process.arguments = ["-n", "-c", "1", "-W", "1800", "-t", "3", "1.1.1.1"]
+            process.environment = ["LC_ALL": "C"]
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { result in
+                guard result.terminationStatus == 0,
+                      let response = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8),
