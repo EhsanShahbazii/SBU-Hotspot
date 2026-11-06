@@ -225,3 +225,59 @@ final class Monitor: ObservableObject {
         lastAddressCheck = nil
         retry?.cancel()
         pendingPreferences?.cancel()
+        guard let worker, worker.isRunning else { finished(); return }
+        restart = false
+        onStopped = finished
+        kill(worker.processIdentifier, SIGUSR1)
+    }
+
+    private func command(_ arguments: [String]) -> Process? {
+        guard let script = Bundle.main.url(forResource: "sbu-hotspot", withExtension: "sh") else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = [script.path] + arguments
+        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(),
+                               "LANG": "en_US.UTF-8", "SBU_APP_WORKER": "1"]
+        return process
+    }
+
+    private func perform(_ arguments: [String], input: String? = nil, output: Pipe? = nil, completion: @escaping (Int32) -> Void) {
+        guard let process = command(arguments) else { completion(1); return }
+        let pipe = Pipe()
+        process.standardInput = input == nil ? FileHandle.nullDevice : pipe
+        process.standardOutput = output.map { $0 as Any } ?? FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { ended in
+            let status = ended.terminationStatus
+            DispatchQueue.main.async { completion(status) }
+        }
+        do {
+            try process.run()
+            if let input {
+                try? pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+                try? pipe.fileHandleForWriting.close()
+            }
+        } catch { completion(1) }
+    }
+
+    private func start() {
+        guard !preview, worker == nil else { return }
+        guard preferences.monitoring else {
+            update(.idle, "پایش متوقف است", "هر زمان خواستی می‌توانی اتصال خودکار را دوباره روشن کنی.")
+            return
+        }
+        guard hasCredentials else {
+            update(.idle, "آمادهٔ شروع", "برای اتصال خودکار، شناسهٔ بهشتی و رمزت را ذخیره کن.")
+            return
+        }
+        guard let process = command(preferences.arguments) else {
+            update(.error, "پایش اجرا نشد", "فایل اجرای پایش در برنامه پیدا نشد.")
+            return
+        }
+        let pipe = Pipe()
+        buffer = Data()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = pipe
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
