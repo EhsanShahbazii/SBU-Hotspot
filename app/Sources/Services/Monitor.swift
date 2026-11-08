@@ -395,3 +395,60 @@ final class Monitor: ObservableObject {
             process.terminationHandler = { result in
                 guard result.terminationStatus == 0,
                       let response = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8),
+                      let reading = response.firstMatch(of: #/time[=<](\d+(?:\.\d+)?)/#),
+                      let milliseconds = Double(reading.output.1) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: Int(exactly: milliseconds.rounded()))
+            }
+            do { try process.run() }
+            catch { continuation.resume(returning: nil) }
+        }
+    }
+
+    private static func detectPublicAddress(_ endpoint: URL) async -> String? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 6
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        guard let (data, response) = try? await session.data(from: endpoint),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count <= 64, let text = String(data: data, encoding: .utf8) else { return nil }
+        return validIPAddress(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func sampleTraffic() {
+        guard health == .online, preferences.monitoring else { return }
+        var current = Traffic()
+        guard let interface = CWWiFiClient.shared().interface()?.interfaceName,
+              let next = readCounters(interface) else {
+            sample = nil
+            traffic = current
+            return
+        }
+        if let previous = sample, previous.interface == next.interface, next.time > previous.time,
+           next.down >= previous.down, next.up >= previous.up {
+            let received = next.down - previous.down
+            let sent = next.up - previous.up
+            current.downRate = Double(received) / (next.time - previous.time)
+            current.upRate = Double(sent) / (next.time - previous.time)
+        }
+        sample = next
+        traffic = current
+    }
+
+    private func readCounters(_ interface: String) -> Sample? {
+        let index = if_nametoindex(interface)
+        guard index > 0 else { return nil }
+        var mib: [Int32] = [CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, Int32(index), IFDATA_GENERAL]
+        var data = ifmibdata()
+        var length = MemoryLayout.size(ofValue: data)
+        guard sysctl(&mib, u_int(mib.count), &data, &length, nil, 0) == 0 else { return nil }
+        return Sample(interface: interface, time: ProcessInfo.processInfo.systemUptime,
+                      down: data.ifmd_data.ifi_ibytes, up: data.ifmd_data.ifi_obytes)
+    }
+}
