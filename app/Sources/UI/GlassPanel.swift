@@ -58,3 +58,63 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             glass.cornerRadius = radius
             glass.contentView = web
             view = glass
+        } else {
+            view = fallbackGlass(for: web, radius: radius)
+        }
+        webView = web
+        applyAppearance()
+        web.loadFileURL(document, allowingReadAccessTo: document.deletingLastPathComponent())
+    }
+
+    private func fallbackGlass(for web: WKWebView, radius: CGFloat) -> NSView {
+        let maskSide = radius * 2 + 1
+        let roundedMask = NSImage(size: NSSize(width: maskSide, height: maskSide), flipped: false) { rect in
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        roundedMask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        roundedMask.resizingMode = .stretch
+
+        let material = NSVisualEffectView(frame: web.frame)
+        material.material = .hudWindow
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.maskImage = roundedMask
+        material.wantsLayer = true
+        material.layer?.cornerRadius = radius
+        material.layer?.masksToBounds = true
+        material.addSubview(web)
+        return material
+    }
+
+    func dismiss() {
+        webView?.evaluateJavaScript("window.hotspotDismiss?.()")
+    }
+
+    func reveal() {
+        webView?.evaluateJavaScript("window.hotspotShow?.()")
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(navigationAction.targetFrame?.isMainFrame == true &&
+                        navigationAction.request.url?.standardizedFileURL == document.standardizedFileURL ? .allow : .cancel)
+    }
+
+    private func applyAppearance() {
+        view.appearance = theme == "dark" ? NSAppearance(named: .darkAqua) :
+            theme == "light" ? NSAppearance(named: .aqua) : nil
+        view.window?.appearance = view.appearance
+    }
+
+    private func publish() {
+        guard ready, let webView,
+              let preferences = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(monitor.preferences)) else { return }
+        let path = monitor.preferences.vpnHelper
+        if helperIconPath != path {
+            helperIconPath = path
+            helperIcon = ""
+            if !path.isEmpty {
+                let components = URL(fileURLWithPath: path).pathComponents
+                let app = components.lastIndex(where: { $0.lowercased().hasSuffix(".app") })
