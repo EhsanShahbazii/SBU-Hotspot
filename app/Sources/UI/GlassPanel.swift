@@ -118,3 +118,63 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             if !path.isEmpty {
                 let components = URL(fileURLWithPath: path).pathComponents
                 let app = components.lastIndex(where: { $0.lowercased().hasSuffix(".app") })
+                    .map { NSString.path(withComponents: Array(components[...$0])) }
+                helperIcon = appIcon(app ?? path)
+            }
+        }
+        func encoded<T: Encodable>(_ reading: T?) -> Any {
+            guard let reading, let data = try? JSONEncoder().encode(reading),
+                  let object = try? JSONSerialization.jsonObject(with: data) else { return NSNull() }
+            return object
+        }
+        let snapshot: [String: Any] = [
+            "preferences": preferences, "hasCredentials": monitor.hasCredentials, "health": monitor.health.rawValue,
+            "theme": theme, "language": language, "saving": monitor.saving,
+            "traffic": encoded(monitor.traffic), "portalStats": encoded(monitor.portalStats),
+            "publicAddress": monitor.publicAddress as Any? ?? NSNull(),
+            "pingMilliseconds": monitor.pingMilliseconds as Any? ?? NSNull(),
+            "happIcon": happIcon, "helperIcon": helperIcon,
+            "login": monitor.loginStatus == .enabled ? "enabled" : monitor.loginStatus == .requiresApproval ? "approval" : "disabled"
+        ]
+        Task { @MainActor in
+            _ = try? await webView.callAsyncJavaScript("window.hotspotUpdate?.(snapshot)",
+                arguments: ["snapshot": snapshot], in: nil, contentWorld: .page)
+        }
+    }
+
+    func verify() async throws {
+        guard let web = webView else { throw CocoaError(.fileReadUnknown) }
+        clipboard.clearContents()
+        clipboard.setString("preview-password", forType: .string)
+        defer { clipboard.clearContents() }
+        for _ in 0..<60 {
+            if ready, let label = try? await web.evaluateJavaScript("document.querySelector('.connection-main strong')?.textContent") as? String,
+               label == "متصل" { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let check = """
+            const find = label => Array.from(document.querySelectorAll('button')).find(node => node.textContent.trim() === label);
+            const settle = () => new Promise(resolve => setTimeout(resolve, 250));
+            const selected = label => find(label)?.getAttribute('aria-checked') === 'true';
+            if (!selected('وضعیت') || find('وضعیت').offsetLeft <= find('تنظیمات').offsetLeft) return 'RTL order';
+            if (document.querySelectorAll('.traffic-meter').length !== 2 || document.querySelector('.connected-since')?.textContent === '—') return 'Persian traffic';
+            find('تنظیمات').click();
+            await settle();
+            if (!selected('تنظیمات') || !document.querySelector('[aria-label="ساعت بازنشانی"]')) return 'Persian settings';
+            find('تاریک').click();
+            await settle();
+            if (document.querySelector('main')?.dataset.theme !== 'dark' || !selected('تاریک')) return 'Dark theme';
+            find('English').click();
+            await settle();
+            if (document.documentElement.dir !== 'ltr' || !selected('Settings') || !document.querySelector('[aria-label="Reset time"]')) return 'English settings';
+            if (find('Save settings')) return 'Manual save remains';
+            const vpn = Array.from(document.querySelectorAll('summary')).find(node => node.textContent === 'VPN');
+            vpn.click();
+            await settle();
+            if (!vpn.parentElement.querySelector('.vpn-icons svg')) return 'VPN icon';
+            vpn.click();
+            const account = Array.from(document.querySelectorAll('summary')).find(node => node.textContent.startsWith('University account'));
+            account.click();
+            await settle();
+            const field = document.querySelector('[aria-label="Password"]');
+            if (field.type !== 'password' || field.value !== 'saved-preview-password') return 'Load masked saved password';
