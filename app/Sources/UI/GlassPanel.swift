@@ -178,3 +178,63 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             await settle();
             const field = document.querySelector('[aria-label="Password"]');
             if (field.type !== 'password' || field.value !== 'saved-preview-password') return 'Load masked saved password';
+            const shortcut = key => field.dispatchEvent(new KeyboardEvent('keydown', {key, metaKey: true, bubbles: true, cancelable: true}));
+            field.focus();
+            field.select();
+            shortcut('v');
+            await settle();
+            if (field.type !== 'password' || field.value !== 'preview-password') return 'Paste into masked password';
+            document.querySelector('[aria-label="Show password"]').click();
+            await settle();
+            if (field.type !== 'text' || field.value !== 'preview-password') return 'Show password';
+            field.focus();
+            field.setSelectionRange(0, 7);
+            shortcut('c');
+            await settle();
+            field.select();
+            shortcut('v');
+            await settle();
+            if (field.value !== 'preview') return 'Copy selected password';
+            document.querySelector('[aria-label="Hide password"]').click();
+            await settle();
+            if (field.type !== 'password') return 'Hide password';
+            find('Save account').click();
+            await settle();
+            if (field.value !== 'preview' || field.type !== 'password' || document.querySelector('.settings > small')) return 'Quiet account save';
+            account.click();
+            await settle();
+            if (field.value !== '') return 'Clear closed password field';
+            account.click();
+            await settle();
+            if (field.value !== 'preview' || field.type !== 'password') return 'Reload edited password';
+            document.querySelector('[aria-label="Nightly reset"]').click();
+            await settle();
+            if (document.querySelector('[aria-label="Reset time"]')) return 'Nightly reset was not saved';
+            if (find('Status').offsetLeft >= find('Settings').offsetLeft) return 'LTR order';
+            find('Status').click();
+            await settle();
+            if (!selected('Status') || document.querySelector('.connection-main strong')?.textContent !== 'Connected') return 'English status';
+            if (document.querySelector('.signal')?.dataset.health !== 'online') return 'Online indicator';
+            const totals = [...document.querySelectorAll('.traffic-total')].map(node => node.textContent);
+            if (document.querySelector('.traffic-speed')?.textContent !== '238 kB/s' || totals.join('|') !== '186.2 MiB|14.9 MiB') return 'English traffic';
+            if (!document.querySelector('.connected-duration')?.textContent.includes('53 minutes')) return 'Connection duration';
+            if (document.querySelector('.connected-separator')?.textContent !== '-') return 'Connection separator';
+            if (document.querySelector('.connection-address small')?.textContent !== 'Public IP' || document.querySelector('.connection-address bdi')?.textContent !== '198.51.100.20') return 'Cached public IP';
+            if (document.querySelector('.connection-ping bdi')?.textContent !== '42 ms') return 'Ping';
+            document.querySelector('.copy-address').click();
+            await settle();
+            window.hotspotDismiss();
+            window.hotspotShow();
+            await settle();
+            if (document.querySelector('.connection-address bdi')?.textContent !== '198.51.100.20') return 'IP after reopening';
+            document.querySelector('[aria-label="Auto monitor"]').click();
+            await settle();
+            if (document.querySelector('.signal')?.dataset.health !== 'paused') return 'Paused indicator';
+            if (document.querySelector('.traffic-speed')?.textContent !== '—') return 'Paused traffic';
+            if (document.documentElement.scrollWidth > innerWidth || getComputedStyle(document.documentElement).scrollbarWidth !== 'none') return 'Scrollbars';
+            return 'passed';
+            """
+        let result = try await web.callAsyncJavaScript(check, arguments: [:], in: nil, contentWorld: .page)
+        guard result as? String == "passed" else {
+            throw NSError(domain: "Panel check", code: 1, userInfo: [NSLocalizedDescriptionKey: String(describing: result)])
+        }
