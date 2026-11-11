@@ -298,3 +298,63 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             }
         case "pastePassword":
             guard let webView, let request = body["request"] as? Int,
+                  let value = clipboard.string(forType: .string), value.utf8.count <= 4096 else { return }
+            Task { @MainActor in
+                _ = try? await webView.callAsyncJavaScript("window.hotspotPastePassword?.(value, request)",
+                    arguments: ["value": value, "request": request], in: nil, contentWorld: .page)
+            }
+        case "copyPassword":
+            guard let value = body["value"] as? String, !value.isEmpty, value.utf8.count <= 4096 else { return }
+            clipboard.clearContents()
+            clipboard.setString(value, forType: .string)
+        case "copyAddress":
+            guard let value = body["value"] as? String, validIPAddress(value) != nil,
+                  value == (monitor.publicAddress ?? monitor.portalStats?.address) else { return }
+            clipboard.clearContents()
+            clipboard.setString(value, forType: .string)
+        case "login":
+            if let value = body["value"] as? Bool { monitor.changeLogin(enabled: value) }
+        case "loginSettings": monitor.showLoginSettings()
+        case "chooseHelper":
+            chooseHelper()
+        default: break
+        }
+    }
+
+    func verifyHelperPicker() async throws {
+        chooseHelper()
+        guard let picker = helperPicker else { throw CocoaError(.fileReadUnknown) }
+        defer { picker.cancel(nil) }
+        for _ in 0..<20 {
+            if picker.isKeyWindow, view.window?.level == .normal { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw NSError(domain: "Panel check", code: 2, userInfo: [NSLocalizedDescriptionKey: "File picker did not receive focus"])
+    }
+
+    private func chooseHelper() {
+        guard helperPicker == nil else { return }
+        let picker = NSOpenPanel()
+        picker.title = "VPN"
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        helperPicker = picker
+        pickerChanged?(true)
+        NSApp.activate()
+        picker.begin { [weak self] result in
+            guard let self else { return }
+            helperPicker = nil
+            pickerChanged?(false)
+            if result == .OK, let url = picker.url {
+                if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                   FileManager.default.isExecutableFile(atPath: url.path) {
+                    var changed = monitor.preferences
+                    changed.vpnHelper = url.path
+                    monitor.savePreferences(changed)
+                    publish()
+                } else { NSSound.beep() }
+            }
+        }
+    }
+}
