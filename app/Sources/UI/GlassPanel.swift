@@ -238,3 +238,63 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
         guard result as? String == "passed" else {
             throw NSError(domain: "Panel check", code: 1, userInfo: [NSLocalizedDescriptionKey: String(describing: result)])
         }
+        guard clipboard.string(forType: .string) == "198.51.100.20" else {
+            throw NSError(domain: "Panel check", code: 3, userInfo: [NSLocalizedDescriptionKey: "Copy IP"])
+        }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.request.url?.standardizedFileURL == document.standardizedFileURL,
+              let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
+        switch action {
+        case "ready": ready = true; publish()
+        case "resize":
+            if let height = body["height"] as? Int, (60...1500).contains(height) {
+                let limit = Int((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 650) - 35
+                let next = NSSize(width: 340, height: min(height, limit, 570))
+                resize?(next)
+            }
+        case "toggle": monitor.toggleMonitoring()
+        case "language":
+            if let value = body["value"] as? String, ["fa", "en"].contains(value) {
+                language = value
+                if !monitor.preview { UserDefaults.standard.set(value, forKey: "panel-language") }
+                languageChanged?(value)
+                publish()
+            }
+        case "theme":
+            if let value = body["value"] as? String, ["system", "light", "dark"].contains(value) {
+                theme = value
+                if !monitor.preview { UserDefaults.standard.set(value, forKey: "panel-theme") }
+                applyAppearance()
+                publish()
+            }
+        case "settings":
+            var changed = monitor.preferences
+            if let nightly = body["nightly"] as? Bool { changed.nightly = nightly }
+            if let hour = body["hour"] as? Int, (0...23).contains(hour),
+               let minute = body["minute"] as? Int, (0...59).contains(minute) {
+                changed.hour = hour
+                changed.minute = minute
+            }
+            if let delay = body["delay"] as? Int, (0...120).contains(delay) { changed.delay = delay }
+            if let interval = body["interval"] as? Int, (1...120).contains(interval) { changed.interval = interval }
+            if let path = body["vpnHelper"] as? String, path.isEmpty { changed.vpnHelper = "" }
+            monitor.savePreferences(changed)
+        case "account":
+            if let username = body["username"] as? String, let password = body["password"] as? String,
+               username.utf8.count <= 512, password.utf8.count <= 4096 {
+                monitor.saveAccount(username: username, password: password)
+            }
+        case "readAccount":
+            guard view.window?.isVisible == true, let request = body["request"] as? Int else { return }
+            monitor.loadAccount { [weak self] username, password in
+                guard let self, self.view.window?.isVisible == true, let webView = self.webView else { return }
+                Task { @MainActor in
+                    _ = try? await webView.callAsyncJavaScript("window.hotspotFillAccount?.(username, password, request)",
+                        arguments: ["username": username, "password": password, "request": request], in: nil, contentWorld: .page)
+                }
+            }
+        case "pastePassword":
+            guard let webView, let request = body["request"] as? Int,
