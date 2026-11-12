@@ -136,3 +136,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return }
         let alert = NSAlert()
         alert.messageText = localized("برنامه به سطل زباله منتقل شود؟", "Move this app to Trash?")
+        alert.informativeText = localized("پایش و اجرای خودکار متوقف می‌شوند. حساب و تنظیمات باقی می‌مانند.",
+                                        "Monitoring and launch at login stop. Your account and preferences are kept.")
+        alert.addButton(withTitle: localized("انصراف", "Cancel"))
+        alert.addButton(withTitle: localized("انتقال به سطل زباله", "Move to Trash")).hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        monitor.shutdown { [weak self] in
+            guard let self else { return }
+            let service = SMAppService.mainApp
+            let wasRegistered = service.status == .enabled || service.status == .requiresApproval
+            do {
+                if wasRegistered { try service.unregister() }
+                do { try FileManager.default.trashItem(at: app, resultingItemURL: nil) }
+                catch {
+                    if wasRegistered { try? service.register() }
+                    throw error
+                }
+                NSApp.terminate(nil)
+            } catch {
+                let failure = NSAlert()
+                failure.messageText = localized("انتقال برنامه انجام نشد.", "Could not move the app to Trash.")
+                failure.addButton(withTitle: localized("بستن", "Close"))
+                failure.runModal()
+                monitor.boot()
+            }
+        }
+    }
+
+    private func togglePanel() {
+        if panelOpen { closePanel() } else { showPanel() }
+    }
+
+    private func closePanel() {
+        guard let popup, panelOpen else { return }
+        panelOpen = false
+        (popup.contentViewController as? GlassPanel)?.dismiss()
+        animatePanel(popup, opening: false)
+    }
+
+    private func animatePanel(_ popup: AnchoredWindow, opening: Bool) {
+        animationGeneration += 1
+        let generation = animationGeneration
+        let target: CGFloat = opening ? 1 : 0
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            popup.alphaValue = target
+            if !opening { popup.orderOut(nil) }
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = opening ? 0.22 : 0.15
+            context.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+            popup.animator().alphaValue = target
+        } completionHandler: { [weak self, weak popup] in
+            DispatchQueue.main.async {
+                guard self?.animationGeneration == generation, !opening else { return }
+                popup?.orderOut(nil)
+            }
+        }
+    }
+
+    private func positionPanel() {
+        guard let popup, let button = statusItem?.button, let bar = button.window else { return }
+        let anchor = bar.convertToScreen(button.convert(button.bounds, to: nil))
+        let visible = (bar.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let left = max(visible.minX + 6, min(anchor.midX - panelSize.width / 2, visible.maxX - panelSize.width - 6))
+        let bottom = min(anchor.minY, visible.isEmpty ? anchor.minY : visible.maxY)
+        popup.setFrame(NSRect(x: left, y: bottom - panelSize.height - 5,
+                              width: panelSize.width, height: panelSize.height), display: true)
+    }
