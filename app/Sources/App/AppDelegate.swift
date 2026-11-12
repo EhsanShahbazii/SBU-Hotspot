@@ -67,3 +67,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setStatusIcon(_ state: Monitor.Health) {
+        let image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)
+        image?.isTemplate = true
+        statusItem?.button?.image = image
+    }
+
+    private func setStatusLanguage(_ language: String) {
+        self.language = language
+        let title = language == "en" ? AppIdentity.englishName : AppIdentity.persianName
+        statusItem?.button?.toolTip = title
+        statusItem?.button?.setAccessibilityLabel(title)
+    }
+
+    @objc private func statusClicked(_ sender: NSStatusBarButton) {
+        guard !choosingHelper else { return }
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            closePanel()
+            guard let bar = sender.window else { return }
+            let anchor = bar.convertToScreen(sender.convert(sender.bounds, to: nil))
+            let bottom = min(anchor.minY, bar.screen?.visibleFrame.maxY ?? anchor.minY)
+            makeStatusMenu().popUp(positioning: nil, at: NSPoint(x: anchor.minX, y: bottom - 2), in: nil)
+        } else { togglePanel() }
+    }
+
+    private func makeStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+        for (title, selector) in [
+            (localized("باز کردن", "Open"), #selector(openFromMenu)),
+            (localized("درباره", "About"), #selector(showAbout)),
+            (localized("خروج", "Quit"), #selector(quitFromMenu)),
+            (localized("حذف برنامه", "Uninstall"), #selector(removeApp))
+        ] {
+            if selector == #selector(quitFromMenu) { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func openFromMenu() { showPanel() }
+
+    @objc private func quitFromMenu() { NSApp.terminate(nil) }
+
+    @objc private func showAbout() {
+        let alert = NSAlert()
+        alert.messageText = localized(AppIdentity.persianName, AppIdentity.englishName)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        alert.informativeText = localized(
+            "اتصال خودکار به اینترنت دانشگاه شهید بهشتی.\n\nتوسعه‌دهنده: احسان شهبازی\nنسخهٔ \(version)",
+            "Automatic sign-in to the Shahid Beheshti University network.\n\nDeveloper: Ehsan Shahbazi\nVersion \(version)")
+        alert.addButton(withTitle: localized("بستن", "Close"))
+        alert.addButton(withTitle: localized("وب‌سایت توسعه‌دهنده", "Developer website"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn,
+           let website = URL(string: "https://ehsanshahbazi.ir") {
+            NSWorkspace.shared.open(website)
+        }
+    }
+
+    @objc private func removeApp() {
+        let app = Bundle.main.bundleURL.standardizedFileURL
+        let allowedDirectories = [URL(fileURLWithPath: "/Applications", isDirectory: true),
+                                  FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)]
+        guard !preview, app.pathExtension == "app",
+              allowedDirectories.contains(where: { $0.resolvingSymlinksInPath().path == app.deletingLastPathComponent().resolvingSymlinksInPath().path }),
+              (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return }
+        let alert = NSAlert()
+        alert.messageText = localized("برنامه به سطل زباله منتقل شود؟", "Move this app to Trash?")
