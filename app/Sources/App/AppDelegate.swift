@@ -205,3 +205,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.setFrame(NSRect(x: left, y: bottom - panelSize.height - 5,
                               width: panelSize.width, height: panelSize.height), display: true)
     }
+
+    private func showPanel() {
+        guard statusItem?.button?.window != nil, !panelOpen else { return }
+        if popup == nil {
+            let panel = GlassPanel(monitor: monitor)
+            let window = AnchoredWindow(contentRect: NSRect(origin: .zero, size: panelSize),
+                                        styleMask: [.borderless, .nonactivatingPanel],
+                                        backing: .buffered, defer: false)
+            window.level = .popUpMenu
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.hidesOnDeactivate = false
+            window.contentViewController = panel
+            panel.languageChanged = { [weak self] language in self?.setStatusLanguage(language) }
+            panel.pickerChanged = { [weak self, weak window] opened in
+                guard let self, let window else { return }
+                choosingHelper = opened
+                window.level = opened ? .normal : .popUpMenu
+                if opened { window.orderBack(nil) }
+                else if panelOpen { window.makeKeyAndOrderFront(nil) }
+            }
+            panel.resize = { [weak self] size in
+                guard let self, panelSize != size else { return }
+                panelSize = size
+                positionPanel()
+            }
+            popup = window
+        }
+        if !preview { UserDefaults.standard.set(true, forKey: "seen-window") }
+        positionPanel()
+        guard let popup else { return }
+        panelOpen = true
+        if !popup.isVisible { popup.alphaValue = 0 }
+        popup.makeKeyAndOrderFront(nil)
+        (popup.contentViewController as? GlassPanel)?.reveal()
+        animatePanel(popup, opening: true)
+        if preview, CommandLine.arguments.contains("--verify-panel"),
+           let panel = popup.contentViewController as? GlassPanel {
+            Task {
+                do {
+                    guard makeStatusMenu().items.filter({ !$0.isSeparatorItem }).map(\.title) ==
+                            ["باز کردن", "درباره", "خروج", "حذف برنامه"] else { exit(1) }
+                    try await panel.verify()
+                    guard makeStatusMenu().items.filter({ !$0.isSeparatorItem }).map(\.title) ==
+                            ["Open", "About", "Quit", "Uninstall"] else { exit(1) }
+                    try await panel.verifyHelperPicker()
+                    try await Task.sleep(for: .milliseconds(250))
+                    guard popup.isVisible else {
+                        fputs("Popover closed before toggle.\n", stderr)
+                        exit(1)
+                    }
+                    togglePanel()
+                    try await Task.sleep(for: .milliseconds(450))
+                    guard !popup.isVisible else {
+                        fputs("Popover did not close.\n", stderr)
+                        exit(1)
+                    }
+                    print("Panel checks passed: languages, theme, VPN icon and picker focus, password, traffic, and popover.")
+                    exit(0)
+                } catch {
+                    fputs("Panel verification failed: \(error)\n", stderr)
+                    exit(1)
+                }
+            }
+        }
+    }
+}
