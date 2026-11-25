@@ -57,3 +57,62 @@ export function SettingsPage({
           onValueChange={value => {
             if (value) {
               setState(previous => ({...previous, theme: value}));
+              send("theme", {value});
+            }
+          }}
+        />
+      </Row>
+      <Row label={t("اجرا با ورود به مک")}>
+        <Switch
+          aria-label={t("اجرا با ورود به مک")}
+          checked={state.login === "enabled"}
+          disabled={state.login === "approval"}
+          onCheckedChange={value => send("login", {value})}
+        />
+      </Row>
+      {state.login === "approval" && (
+        <Button size="sm" onClick={() => send("loginSettings")}>{t("تأیید در تنظیمات مک")}</Button>
+      )}
+      <Row label={t("بازنشانی شبانه")}>
+        <Switch
+          aria-label={t("بازنشانی شبانه")}
+          checked={preferences.nightly}
+          onCheckedChange={value => { change("nightly", value); setTime(null); setError(false); }}
+        />
+      </Row>
+      {preferences.nightly && (
+        <Row label={t("ساعت")}>
+          <div className="clock" dir="ltr">
+            <Input
+              size="sm"
+              aria-label={t("ساعت بازنشانی")}
+              aria-invalid={error}
+              value={time ?? clock(preferences)}
+              maxLength={5}
+              onValueChange={changeTime}
+              onBlur={() => { setTime(null); setError(false); }}
+            />
+          </div>
+        </Row>
+      )}
+      {[["مکث", "مکث پیش از ورود", "delay", 0], ["بررسی", "فاصلهٔ بررسی", "interval", 1]].map(([label, aria, key, min]) => (
+        <Row key={key} label={`${t(label)} · ${number.format(preferences[key])} ${t("ثانیه")}`}>
+          <Stepper dir="ltr" size="sm" aria-label={t(aria)} value={preferences[key]} min={min} max={120} onValueChange={value => change(key, value)}/>
+        </Row>
+      ))}
+      <details>
+        <summary>{t("فیلترشکن")}</summary>
+        <Row
+          label={
+            <span className="vpn-label">
+              <span className="vpn-icons">
+                {!preferences.vpnHelper && state.happIcon && <img src={state.happIcon} alt=""/>}
+                {preferences.vpnHelper && state.helperIcon ? <img src={state.helperIcon} alt=""/> : <Glyph path={shield}/>}
+              </span>
+              <bdi title={preferences.vpnHelper ? preferences.vpnHelper.split("/").pop() : undefined}>
+                {preferences.vpnHelper ? preferences.vpnHelper.split("/").pop() : t("Happ و VPN مک")}
+              </bdi>
+            </span>
+          }
+        >
+          {preferences.vpnHelper && <Button size="sm" onClick={() => change("vpnHelper", "")}>{t("خودکار")}</Button>}
