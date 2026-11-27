@@ -116,3 +116,62 @@ export function SettingsPage({
           }
         >
           {preferences.vpnHelper && <Button size="sm" onClick={() => change("vpnHelper", "")}>{t("خودکار")}</Button>}
+          <Button size="sm" onClick={() => send("chooseHelper")}>{t("انتخاب")}</Button>
+        </Row>
+      </details>
+      <details open={accountOpen} onToggle={event => setAccountOpen(event.currentTarget.open)}>
+        <summary>{t("حساب دانشگاه")}{state.hasCredentials ? " · " + t("ذخیره شده") : ""}</summary>
+        <form
+          onSubmit={event => {
+            event.preventDefault();
+            if (state.saving || !username || !password) return;
+            accountRequest.current++;
+            send("account", {username, password});
+            setPasswordVisible(false);
+          }}
+        >
+          <Input
+            size="sm"
+            aria-label={t("شناسهٔ بهشتی")}
+            placeholder={t("شناسهٔ بهشتی")}
+            autoComplete="off"
+            value={username}
+            onValueChange={value => { accountRequest.current++; setUsername(value); }}
+          />
+          <div className="password-box" ref={passwordBox}>
+            <Input
+              size="sm"
+              aria-label={t("رمز عبور")}
+              placeholder={t("رمز عبور")}
+              type={passwordVisible ? "text" : "password"}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={password}
+              onValueChange={value => { accountRequest.current++; setPassword(value); }}
+              onKeyDown={passwordKeys}
+            />
+            <Button type="button" size="sm" className="password-tool" aria-label={t("چسباندن گذرواژه")} title={t("چسباندن گذرواژه")} onClick={requestPaste}>
+              <Glyph path={clipboard}/>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="password-tool"
+              aria-pressed={passwordVisible}
+              aria-label={t(passwordVisible ? "پنهان کردن گذرواژه" : "نمایش گذرواژه")}
+              title={t(passwordVisible ? "پنهان کردن گذرواژه" : "نمایش گذرواژه")}
+              onClick={() => setPasswordVisible(visible => !visible)}
+            >
+              <Glyph path={passwordVisible ? eye + "M3 3l18 18" : eye}/>
+            </Button>
+          </div>
+          <Button size="sm" type="submit" aria-busy={state.saving || undefined} aria-disabled={state.saving || undefined} disabled={!username || !password}>
+            {t("ذخیرهٔ حساب")}
+          </Button>
+        </form>
+      </details>
+    </section>
+  );
+}
