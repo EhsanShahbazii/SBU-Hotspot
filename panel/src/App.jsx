@@ -61,3 +61,66 @@ export function Panel() {
       const inserted = value.replace(/[\r\n]/g, "");
       setPassword(input.value.slice(0, start) + inserted + input.value.slice(end));
       requestAnimationFrame(() => input.setSelectionRange(start + inserted.length, start + inserted.length));
+    };
+    send("ready");
+  }, []);
+
+  useEffect(() => {
+    const request = ++accountRequest.current;
+    if (panelVisible && page === "settings" && accountOpen && state.hasCredentials) {
+      send("readAccount", {request});
+    }
+    return () => {
+      accountRequest.current++;
+      pasteRequest.current++;
+      setPassword("");
+      setPasswordVisible(false);
+    };
+  }, [panelVisible, page, accountOpen, state.hasCredentials]);
+
+  useEffect(() => {
+    const panel = document.querySelector("main");
+    const resize = new ResizeObserver(() => send("resize", {height: Math.ceil(panel.getBoundingClientRect().height)}));
+    resize.observe(panel);
+    return () => resize.disconnect();
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = state.language;
+    document.documentElement.dir = rtl ? "rtl" : "ltr";
+    document.title = t("اینترنت بهشتی");
+  }, [state.language]);
+
+  function changeTime(value) {
+    setTime(value);
+    const match = /^(\d{2}):(\d{2})$/.exec(digits(value).trim());
+    if (!match || +match[1] > 23 || +match[2] > 59) {
+      setError(true);
+      return;
+    }
+    setError(false);
+    send("settings", {hour: +match[1], minute: +match[2]});
+  }
+
+  const activity = preferences.monitoring ? state.health : "paused";
+  const traffic = activity === "online" ? state.traffic : null;
+  const address = state.publicAddress ?? portal?.address;
+  const requestPaste = () => {
+    accountRequest.current++;
+    passwordBox.current?.querySelector("input")?.focus();
+    send("pastePassword", {request: ++pasteRequest.current});
+  };
+  const passwordKeys = event => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "v") { event.preventDefault(); requestPaste(); return; }
+    if (key !== "c" && key !== "x") return;
+    event.preventDefault();
+    if (!passwordVisible) return;
+    const input = event.currentTarget;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    if (start === end) return;
+    send("copyPassword", {value: input.value.slice(start, end)});
+    if (key === "x") {
+      accountRequest.current++;
