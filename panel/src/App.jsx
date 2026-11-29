@@ -124,3 +124,67 @@ export function Panel() {
     send("copyPassword", {value: input.value.slice(start, end)});
     if (key === "x") {
       accountRequest.current++;
+      setPassword(input.value.slice(0, start) + input.value.slice(end));
+      requestAnimationFrame(() => input.setSelectionRange(start, start));
+    }
+  };
+
+  return (
+    <main lang={state.language} dir={rtl ? "rtl" : "ltr"} data-theme={state.theme === "system" ? undefined : state.theme}>
+      <header>
+        <div className="identity">{WifiIcon}<h1>{t("اینترنت بهشتی")}</h1></div>
+        <Segments
+          rtl={rtl}
+          className="tabs"
+          size="sm"
+          aria-label={t("صفحه")}
+          items={translated(pages)}
+          value={page}
+          onValueChange={value => { if (value) setPage(value); }}
+        />
+      </header>
+      <StatusPage
+        hidden={page !== "status"}
+        state={state}
+        preferences={preferences}
+        activity={activity}
+        address={address}
+        portal={portal}
+        traffic={traffic}
+        now={now}
+        rtl={rtl}
+        t={t}
+        number={number}
+        onAddAccount={() => { setAccountOpen(true); setPage("settings"); }}
+      />
+      <SettingsPage
+        hidden={page !== "settings"}
+        state={state}
+        setState={setState}
+        preferences={preferences}
+        rtl={rtl}
+        t={t}
+        translated={translated}
+        number={number}
+        change={change}
+        time={time}
+        setTime={setTime}
+        error={error}
+        setError={setError}
+        changeTime={changeTime}
+        accountOpen={accountOpen}
+        setAccountOpen={setAccountOpen}
+        username={username}
+        setUsername={setUsername}
+        password={password}
+        setPassword={setPassword}
+        passwordVisible={passwordVisible}
+        setPasswordVisible={setPasswordVisible}
+        passwordBox={passwordBox}
+        accountRequest={accountRequest}
+        requestPaste={requestPaste}
+        passwordKeys={passwordKeys}
+      />
+    </main>
+  );
+}
