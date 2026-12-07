@@ -50,3 +50,29 @@ h1 { font-size: 14px; margin: 0; font-weight: 700; }
 .traffic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-start: 1px solid var(--line); padding-block: 10px; }
 .traffic-meter { display: grid; justify-items: start; gap: 3px; padding-inline: 10px; }
 .traffic-meter + .traffic-meter { border-inline-start: 1px solid var(--line); }
+.traffic-label, .traffic-total { color: var(--muted); font-size: 11px; }
+.traffic-label { display: flex; align-items: center; gap: 3px; }
+.traffic-label svg { width: 13px; height: 13px; }
+.traffic-speed { font-size: 13px; font-weight: 650; }
+.traffic-speed, .traffic-total, .connected-since { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.connected-since { color: var(--muted); }
+.row > .connection-time { display: flex; flex: 0 0 auto; align-items: baseline; gap: 8px; }
+.connected-duration, .connected-separator { color: var(--muted); font-size: 11px; }
+.settings > .row, details { border-block-start: 1px solid var(--line); }
+.settings > button { margin-block: 7px; }
+.clock { width: 76px; }
+.clock input { width: 100%; text-align: center; font-variant-numeric: tabular-nums; }
+.settings .lg-stepper.lg-glass { --lg-glass: var(--lg-field-glass); --lg-glass-active: var(--lg-field-glass-active); }
+details { padding-block: 7px; }
+summary { cursor: pointer; }
+form { display: grid; gap: 7px; margin-block-start: 8px; }
+form button { justify-self: start; }
+.vpn-label, .vpn-icons, .password-box { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vpn-icons { flex: none; color: var(--muted); gap: 3px; }
+.vpn-icons img { width: 21px; height: 21px; object-fit: contain; }
+.vpn-label bdi { overflow: hidden; text-overflow: ellipsis; }
+.password-box > :first-child { flex: 1; min-width: 0; }
+.password-box input { width: 100%; }
+.password-box .password-tool { flex: none; width: 30px; min-width: 30px; padding-inline: 0; }
+small { display: block; color: var(--muted); margin-block: 5px; }
+:focus-visible { outline: 2px solid #427cd9; outline-offset: 2px; }
