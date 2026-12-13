@@ -48,3 +48,54 @@
     <td align="center">
       <img src="docs/settings-dark.png" alt="Settings View (Persian Dark)" width="240" /><br />
       <sub><strong>Settings · Persian (Dark)</strong></sub>
+    </td>
+    <td align="center">
+      <img src="docs/status-en.png" alt="Status View (English Dark)" width="240" /><br />
+      <sub><strong>Status · English (Dark)</strong></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Key Features
+
+- **Autonomous Portal Watchdog** — Detects captive portal drops or internet loss and automatically re-authenticates with configurable check intervals and login delays.
+- **Scheduled Nightly Reset** — Performs a clean logout/login cycle at a chosen 24-hour local time (default `00:00`) to keep long-running sessions fresh.
+- **VPN-Aware Pause & Restore** — Automatically detects active **Happ** or built-in **macOS VPN** profiles (`scutil --nc`), pauses them before touching the campus portal, and reconnects them once login succeeds. Supports custom executable VPN helpers (`status`, `stop`, `start`).
+- **Live Telemetry** — Displays real-time Wi-Fi download/upload throughput via `sysctl` interface counters, portal session volume & duration, campus/public IP (click to copy), and live `1.1.1.1` ping latency.
+- **macOS Liquid Glass UI** — Native `NSGlassEffectView` (macOS 26+) / `NSVisualEffectView` popover hosting a React 19 + Glisse interface with System/Light/Dark themes and full RTL Persian / LTR English support.
+- **Keychain-Backed Security** — Credentials are stored securely in macOS Keychain (`ir.ac.sbu.hotspot.cli`) and never written to config files or logs.
+- **Standalone English CLI** — Use `./scripts/sbu-hotspot.sh` directly in Terminal or headless workflows without launching the GUI.
+
+---
+
+## Project Structure
+
+```text
+SBU-Hotspot/
+├── app/
+│   ├── Resources/
+│   │   └── Hotspot-Info.plist          # Bundle metadata & LSUIElement config
+│   └── Sources/
+│       ├── App/
+│       │   ├── AppDelegate.swift       # Status bar item, menu, popover & lifecycle
+│       │   └── HotspotApp.swift        # @main entry point & login-item flags
+│       ├── Models/
+│       │   └── Preferences.swift       # Persistent settings & CLI argument builder
+│       ├── Services/
+│       │   └── Monitor.swift           # Worker process bridge, traffic, ping & IP
+│       └── UI/
+│           ├── AnchoredWindow.swift    # Borderless non-activating popover panel
+│           └── GlassPanel.swift        # WKWebView bridge, glass container & tests
+├── panel/
+│   ├── panel.html                      # Strict CSP WebView host document
+│   └── src/
+│       ├── App.jsx                     # Main panel state & message handler
+│       ├── main.jsx                    # React root entry point
+│       ├── components/
+│       │   ├── Common.jsx              # Shared Row, Switch, Segments & AnimatedValue
+│       │   ├── Icons.jsx               # Inline SVG glyphs
+│       │   ├── SettingsPage.jsx        # Settings tab UI & Keychain account form
+│       │   └── StatusPage.jsx          # Live status, traffic, IP & ping UI
+│       ├── i18n/
