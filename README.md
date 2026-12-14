@@ -99,3 +99,53 @@ SBU-Hotspot/
 │       │   ├── SettingsPage.jsx        # Settings tab UI & Keychain account form
 │       │   └── StatusPage.jsx          # Live status, traffic, IP & ping UI
 │       ├── i18n/
+│       │   └── translations.js         # Persian/English dictionary & options
+│       ├── styles/
+│       │   └── panel.css               # Liquid Glass layout & theme variables
+│       └── utils/
+│           ├── bridge.js               # WebKit message handler bridge
+│           └── format.js               # Byte rate, duration & digit formatters
+├── scripts/
+│   ├── build-app.sh                    # Builds panel bundle, compiles Swift & codesigns
+│   ├── sbu-hotspot.sh                  # English-only CLI entrypoint
+│   └── lib/
+│       ├── common.sh                   # Error handling, digit normalization & usage
+│       ├── keychain.sh                 # macOS Keychain credential read/write
+│       ├── monitor.sh                  # Reconnect & continuous watchdog loop
+│       ├── portal.sh                   # Portal login, logout & stats parser
+│       └── vpn.sh                      # Happ, macOS VPN & custom helper control
+├── assets/fonts/Kalameh/               # Typography assets
+├── docs/                               # Banner, screenshots & demo GIF
+└── package.json                        # esbuild & React dependencies
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **macOS 14.0+** (Apple Silicon or Intel)
+- **Xcode Command Line Tools** (`swiftc`, `codesign`, `ditto`)
+- **Node.js & npm** (for bundling the React panel with `esbuild`)
+
+### Build & Install the Menu Bar App
+
+```bash
+git clone https://github.com/EhsanShahbazii/SBU-Hotspot.git
+cd SBU-Hotspot
+npm install
+./scripts/build-app.sh
+```
+
+To build and install directly into `~/Applications/SBU Hotspot.app` and register Launch at Login:
+
+```bash
+./scripts/build-app.sh --install
+```
+
+To run the built-in UI preview and automated verification suite:
+
+```bash
+"./build/SBU Hotspot.app/Contents/MacOS/SBUHotspot" --preview --verify-panel
+```
