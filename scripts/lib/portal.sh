@@ -32,9 +32,13 @@ portal_stats() {
 }
 
 internet_ok() {
-    local page
-    page=$(curl -q "${curl_opts[@]}" --max-time 3 https://captive.apple.com/hotspot-detect.html) || return 1
-    [[ $page == *'<TITLE>Success</TITLE>'* && $page == *'<BODY>Success</BODY>'* ]]
+    local page code
+    page=$(curl -q "${curl_opts[@]}" --max-time 6 https://captive.apple.com/hotspot-detect.html 2>/dev/null)
+    if [[ $page == *'<TITLE>Success</TITLE>'* && $page == *'<BODY>Success</BODY>'* ]]; then
+        return 0
+    fi
+    code=$(curl -q "${curl_opts[@]}" --max-time 6 --output /dev/null --write-out '%{http_code}' https://cp.cloudflare.com/generate_204 2>/dev/null)
+    [[ $code == 204 ]]
 }
 
 logout_portal() {
