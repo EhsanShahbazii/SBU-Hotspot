@@ -12,8 +12,8 @@ export const labels = {
 
 export const english = {
   "اینترنت بهشتی": "Beheshti Wi-Fi", "وضعیت": "Status", "تنظیمات": "Settings", "صفحه": "Page",
-  "آمادهٔ شروع": "Ready", "متصل": "Connected", "منتظر اتصال": "Waiting for Wi-Fi",
-  "در حال بررسی": "Checking", "خطا در پایش": "Monitoring error", "پایش متوقف است": "Monitoring paused",
+  "آمادهٔ شروع": "Ready", "متصل": "Connected", "منتظر اتصال": "Waiting",
+  "در حال بررسی": "Checking", "خطا در پایش": "Error", "پایش متوقف است": "Paused",
   "بازنشانی": "Reset", "بازنشانی خاموش": "Reset off", "حساب هنوز ذخیره نشده": "No account saved",
   "پایش خودکار": "Auto monitor", "افزودن حساب": "Add account", "زبان": "Language", "ظاهر": "Appearance",
   "سیستم": "System", "روشن": "Light", "تاریک": "Dark", "اجرا با ورود به مک": "Launch at login",

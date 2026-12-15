@@ -23,16 +23,17 @@ header { justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 h1 { font-size: 14px; margin: 0; font-weight: 700; }
 .tabs { flex: 0 0 auto; }
 .settings .appearance-tabs { --lg-tab-width: 68px; }
-.connection { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 2px 12px; }
-.connection-address { min-width: 0; max-width: 54%; display: grid; gap: 6px; text-align: end; }
+.connection { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 2px 12px; }
+.connection-summary { min-width: 0; flex: 1; }
+.connection-address { flex: 0 0 auto; min-width: 0; max-width: 150px; display: grid; gap: 6px; text-align: end; }
 .connection-metric { display: grid; min-width: 0; gap: 3px; }
 .connection-metric small { margin: 0; font-size: 11px; }
 .connection-metric bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .connection-metric bdi[dir="ltr"] { font-family: var(--mac-font); }
 .copy-address { min-width: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; color: inherit; text-align: inherit; cursor: copy; }
 .copy-address bdi { display: block; }
-.connection-main { gap: 10px; font-size: 20px; }
-.connection-main strong { animation: page-in 170ms ease-out both; }
+.connection-main { gap: 10px; font-size: 19px; min-width: 0; }
+.connection-main strong { animation: page-in 170ms ease-out both; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .signal { width: 36px; height: 36px; flex: none; position: relative; display: grid; place-items: center; border-radius: 50%; color: var(--muted); background: color-mix(in srgb, currentColor 12%, transparent); transition: color 180ms ease, background 180ms ease; }
 .signal::after { content: ""; position: absolute; inset: 0; border: 1px solid currentColor; border-radius: inherit; opacity: 0; }
 .signal[data-health="online"] { color: light-dark(#096344, #65ecb5); }
