@@ -8,7 +8,7 @@ vpn_state() {
     fi
     if [[ $1 == happ ]]; then
         processes=$(ps -axww -o comm= 2>/dev/null) || return 2
-        [[ $processes =~ (^|$'\n')/Applications/Happ\.app/Contents/MacOS/(core|tun|tun2)($|$'\n') ]]
+        [[ $processes =~ (^|$'\n')/Applications/Happ\.app/Contents/MacOS/(core(/[^$'\n']+)?|tun|tun2)($|$'\n') ]]
         return $?
     fi
     state=$(LC_ALL=C scutil --nc status "$1" 2>/dev/null) || return 2
