@@ -384,6 +384,13 @@ final class Monitor: ObservableObject {
     }
 
     private static func measurePing() async -> Int? {
+        if let icmp = await measureICMPPing(), icmp >= 1 {
+            return icmp
+        }
+        return await measureHTTPPing()
+    }
+
+    private static func measureICMPPing() async -> Int? {
         await withCheckedContinuation { continuation in
             let process = Process()
             let output = Pipe()
@@ -400,11 +407,46 @@ final class Monitor: ObservableObject {
                     continuation.resume(returning: nil)
                     return
                 }
+                // Local TUN interfaces (e.g. Happ/Clash Fake-IP) reply to ICMP locally in < 1 ms.
+                guard milliseconds >= 1.0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
                 continuation.resume(returning: Int(exactly: milliseconds.rounded()))
             }
             do { try process.run() }
             catch { continuation.resume(returning: nil) }
         }
+    }
+
+    private static func measureHTTPPing() async -> Int? {
+        guard let endpoint = URL(string: "https://cp.cloudflare.com/generate_204") else { return nil }
+        final class MetricsDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+            var rttMilliseconds: Int?
+            func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+                guard let tx = metrics.transactionMetrics.last,
+                      let start = tx.requestStartDate,
+                      let end = tx.responseStartDate else { return }
+                let ms = end.timeIntervalSince(start) * 1000
+                if ms > 0 {
+                    rttMilliseconds = max(1, Int(ms.rounded()))
+                }
+            }
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 3
+        configuration.timeoutIntervalForResource = 4
+        let delegate = MetricsDelegate()
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 204 else { return nil }
+        return delegate.rttMilliseconds
     }
 
     private static func detectPublicAddress(_ endpoint: URL) async -> String? {
