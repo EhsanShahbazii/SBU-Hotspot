@@ -149,3 +149,54 @@ To run the built-in UI preview and automated verification suite:
 ```bash
 "./build/SBU Hotspot.app/Contents/MacOS/SBUHotspot" --preview --verify-panel
 ```
+
+---
+
+## CLI Usage
+
+All Bash scripts and CLI commands are strictly in English:
+
+```bash
+# Save or update your SBU username and password in macOS Keychain
+./scripts/sbu-hotspot.sh setup
+
+# Sign in once (default action when no command is passed)
+./scripts/sbu-hotspot.sh login
+
+# Sign out from the campus portal
+./scripts/sbu-hotspot.sh logout
+
+# Start continuous monitoring with default daily reset at 00:00
+./scripts/sbu-hotspot.sh monitor
+
+# Custom schedule, wait delay, check interval, or custom VPN helper
+./scripts/sbu-hotspot.sh monitor --reset-at 04:00 --delay 15 --interval 5
+./scripts/sbu-hotspot.sh monitor --no-schedule --vpn-helper /path/to/vpn-helper
+
+# Show help
+./scripts/sbu-hotspot.sh help
+```
+
+### CLI Options
+
+| Flag | Description | Default |
+| :--- | :--- | :--- |
+| `--reset-at HH:MM` | Daily logout/login reset time (24-hour local time) | `00:00` |
+| `--delay SECONDS` | Wait time between logout and login (`0`–`3600`) | `15` |
+| `--interval SECONDS` | Connection health check interval (`1`–`3600`) | `5` |
+| `--no-schedule` | Disable daily reset; only recover on disconnect | `false` |
+| `--vpn-helper PATH` | Path to a custom executable supporting `status`, `stop`, `start` | Auto-detect |
+
+---
+
+## Security & Privacy
+
+- **Zero Plaintext Storage:** Credentials are base64-packed and stored inside your macOS Keychain under `ir.ac.sbu.hotspot.cli` via `/usr/bin/security`.
+- **Direct Portal Requests:** All captive portal calls use `--noproxy '*'` to bypass local proxies and reach `hotspot.sbu.ac.ir` directly.
+- **No Telemetry:** No analytics, crash reporters, or third-party tracking.
+
+---
+
+<div align="center">
+  <sub>Built for Shahid Beheshti University students &amp; researchers.</sub>
+</div>
