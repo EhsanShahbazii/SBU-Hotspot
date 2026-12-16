@@ -81,6 +81,8 @@ final class Monitor: ObservableObject {
     private let defaults = UserDefaults.standard
     private let settingsKey = "hotspot-settings-v1"
     private var previewAccount = (username: "preview.user", password: "saved-preview-password")
+    private var pendingAccount: (String, String)?
+    private var writingAccount: (String, String)?
 
     enum Health: String {
         case idle, working, online, waiting, error
@@ -153,7 +155,6 @@ final class Monitor: ObservableObject {
     }
 
     func saveAccount(username: String, password: String) {
-        guard !saving else { return }
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !username.isEmpty, !password.isEmpty,
               username.rangeOfCharacter(from: .newlines) == nil,
@@ -162,26 +163,40 @@ final class Monitor: ObservableObject {
             return
         }
         if preview { previewAccount = (username, password); hasCredentials = true; return }
+        if saving { pendingAccount = (username, password); return }
+        writingAccount = (username, password)
         saving = true
         perform(["setup"], input: "\(username)\n\(password)\n") { [weak self] status in
             guard let self else { return }
+            writingAccount = nil
             saving = false
-            if status == 0 { hasCredentials = true; start() }
+            if status == 0 { hasCredentials = true }
             else { NSSound.beep() }
+            if let pending = pendingAccount {
+                pendingAccount = nil
+                saveAccount(username: pending.0, password: pending.1)
+            } else if status == 0 { start() }
         }
     }
 
     func loadAccount(_ completion: @escaping (String, String) -> Void) {
-        guard hasCredentials else { return }
-        if preview { completion(previewAccount.username, previewAccount.password); return }
+        if let account = pendingAccount ?? writingAccount { completion(account.0, account.1); return }
+        readSavedAccount { account in
+            if let account { completion(account.0, account.1) }
+        }
+    }
+
+    func readSavedAccount(_ completion: @escaping ((String, String)?) -> Void) {
+        guard hasCredentials else { completion(nil); return }
+        if preview { completion((previewAccount.username, previewAccount.password)); return }
         let output = Pipe()
         perform(["__read-account"], output: output) { status in
-            guard status == 0 else { return }
+            guard status == 0 else { completion(nil); return }
             let data = output.fileHandleForReading.readDataToEndOfFile()
-            guard let account = String(data: data, encoding: .utf8) else { return }
+            guard let account = String(data: data, encoding: .utf8) else { completion(nil); return }
             let fields = account.split(separator: "\n", maxSplits: 1)
-            guard fields.count == 2 else { return }
-            completion(String(fields[0]), String(fields[1]))
+            guard fields.count == 2 else { completion(nil); return }
+            completion((String(fields[0]), String(fields[1])))
         }
     }
 
@@ -481,6 +496,28 @@ final class Monitor: ObservableObject {
         }
         sample = next
         traffic = current
+    }
+
+    func wifiIPv4Addresses() -> Set<String> {
+        if preview { return ["192.0.2.11"] }
+        guard let interface = CWWiFiClient.shared().interface()?.interfaceName else { return [] }
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0, let first = interfaces else { return [] }
+        defer { freeifaddrs(first) }
+        var addresses = Set<String>()
+        var entry: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = entry {
+            let info = current.pointee
+            entry = info.ifa_next
+            guard String(cString: info.ifa_name) == interface,
+                  info.ifa_flags & UInt32(IFF_UP) != 0,
+                  let address = info.ifa_addr, Int32(address.pointee.sa_family) == AF_INET else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            addresses.insert(String(decoding: host.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)), as: UTF8.self))
+        }
+        return addresses
     }
 
     private func readCounters(_ interface: String) -> Sample? {

@@ -1,6 +1,6 @@
 export const items = (pairs) => pairs.map(([value, label]) => ({value, label}));
 
-export const pages = items([["status", "وضعیت"], ["settings", "تنظیمات"]]);
+export const pages = items([["status", "وضعیت"], ["consumption", "مصرف"], ["assistant", "دستیار"], ["settings", "تنظیمات"]]);
 export const themes = items([["system", "سیستم"], ["light", "روشن"], ["dark", "تاریک"]]);
 export const labels = {
   idle: "آمادهٔ شروع",
@@ -23,9 +23,52 @@ export const english = {
   "فیلترشکن": "VPN", "Happ و VPN مک": "Happ and macOS VPN", "خودکار": "Auto", "انتخاب": "Choose",
   "حساب دانشگاه": "University account", "ذخیره شده": "Saved", "شناسهٔ بهشتی": "SBU username",
   "رمز عبور": "Password", "ذخیرهٔ حساب": "Save account",
+  "کلید API دستیار": "Assistant API key",
+  "این مک": "This Mac",
+  "نمایش کلید API": "Show API key", "پنهان کردن کلید API": "Hide API key",
+  "کلید نباید فاصله داشته باشد.": "The API key must not contain spaces.",
+  "کلید ذخیره نشد. دوباره تلاش کن.": "Could not save the API key. Try again.",
+  "خواندن کلید ذخیره‌شده ممکن نشد.": "Could not read the saved API key.",
   "دانلود": "Download", "آپلود": "Upload", "ساعت اتصال": "Connected since", "حجم این اتصال": "Session total",
   "آی‌پی دانشگاه": "Campus IP",
   "آی‌پی عمومی": "Public IP",
   "پینگ لحظه‌ای": "Live ping", "میلی‌ثانیه": "ms", "کپی آی‌پی": "Copy IP",
-  "نمایش گذرواژه": "Show password", "پنهان کردن گذرواژه": "Hide password", "چسباندن گذرواژه": "Paste password",
+  "نمایش گذرواژه": "Show password", "پنهان کردن گذرواژه": "Hide password",
+  "مصرف": "Usage", "دستیار": "Assistant", "اعتبار فعلی": "Current credit", "اعتبار ذخیره": "Recharge balance",
+  "اتصالات آنلاین": "Online sessions", "اتصال فعالی نیست": "No active session", "اتصال": "Session",
+  "قطع اتصال": "Disconnect", "اتصال قطع شود؟": "Disconnect now?", "تأیید": "Confirm", "انصراف": "Cancel",
+  "در حال قطع اتصال…": "Disconnecting…", "قطع اتصال انجام نشد.": "Could not disconnect the session.",
+  "آخرین اتصالات": "Recent connections", "اتصالی ثبت نشده": "No connections yet",
+  "به‌روزرسانی": "Refresh", "به‌روزرسانی نشده": "Not refreshed yet",
+  "همهٔ گزارش‌ها": "All reports", "گزارش اتصالات": "Connections", "تغییرات اعتبار": "Credit changes",
+  "بازگشت": "Back", "نوع گزارش": "Report type", "از تاریخ (میلادی)": "From (Gregorian)",
+  "تا تاریخ (میلادی)": "Through (Gregorian)", "بازهٔ تاریخ نامعتبر است": "Invalid date range",
+  "رکورد": "records", "در حال همگام‌سازی گزارش‌ها…": "Syncing reports…",
+  "گزارشی در این بازه نیست": "No records in this range", "پایان اتصال": "Disconnected",
+  "مدت اتصال": "Duration", "اعتبار مصرف‌شده": "Credit used", "موفق": "Successful", "ناموفق": "Failed",
+  "قبلی": "Previous", "بعدی": "Next",
+  "ابتدا حساب دانشگاه را ذخیره کن.": "Save your university account first.",
+  "ارتباط با سامانه برقرار نشد.": "Could not reach the portal.",
+  "ارتباط با سامانه IBSng برقرار نشد.": "Could not reach IBSng.",
+  "درخواست انجام نشد؛ دوباره تلاش کن.": "Request failed. Try again.",
+  "شناسه یا رمز عبور صحیح نیست.": "Incorrect username or password.",
+  "ایجاد کاربر": "Account created", "تغییر اعتبار": "Credit updated", "تغییر سپرده": "Deposit updated",
+  "حذف کاربر": "Account deleted", "پرداخت آنلاین": "Online payment", "انتقال سپرده": "Deposit transfer",
+  "تمدید خودکار": "Auto renewal", "دریافت انتقال سپرده": "Deposit received", "شارژ خودکار": "Auto recharge",
+  "شارژ": "Recharge", "تمدید موقت": "Temporary extension", "مصرف اضافه": "Extra usage",
+  "ووچر": "Voucher", "تمدید": "Renewal", "انتقال اعتبار": "Credit transfer", "دریافت انتقال اعتبار": "Credit received",
+  "دستیار اینترنت": "Internet assistant",
+  "مصرف امروز چقدر بود؟": "How much did I use today?", "هفتهٔ پیش چقدر دانلود کردم؟": "How much did I download last week?",
+  "اعتبارم چقدره؟": "How much credit is left?", "در حال بررسی…": "Checking…", "گفت‌وگو": "Conversation",
+  "سؤال": "Question", "مثلاً مصرف هفتهٔ پیش؟": "e.g. Usage last week?", "بپرس": "Ask", "گفت‌وگوی جدید": "New chat",
+  "مصرف ساعتی": "Hourly usage", "۲۴ ساعت اخیر": "Last 24 hours",
+};
+
+export const creditActions = {
+  ADD_USER: "ایجاد کاربر", CHANGE_CREDIT: "تغییر اعتبار", CHANGE_DEPOSIT: "تغییر سپرده",
+  DEL_USER: "حذف کاربر", ONLINE_PAYMENT: "پرداخت آنلاین", DEPOSIT_TRANSFER: "انتقال سپرده",
+  AUTO_RENEW: "تمدید خودکار", RECEIVE_DEPOSIT_TRANSFER: "دریافت انتقال سپرده", AUTO_RECHARGE: "شارژ خودکار",
+  RECHARGE: "شارژ", TEMPORARY_EXTEND: "تمدید موقت", TEMPORARY_EXTEND_TRASH_REMAINING: "تمدید موقت",
+  EXTRA_CHARGE: "مصرف اضافه", VOUCHER: "ووچر", RENEW: "تمدید", CREDIT_TRANSFER: "انتقال اعتبار",
+  RECEIVE_CREDIT_TRANSFER: "دریافت انتقال اعتبار",
 };

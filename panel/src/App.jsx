@@ -5,6 +5,8 @@ import {digits} from "./utils/format.js";
 import {Segments} from "./components/Common.jsx";
 import {WifiIcon} from "./components/Icons.jsx";
 import {StatusPage} from "./components/StatusPage.jsx";
+import {ConsumptionPage} from "./components/ConsumptionPage.jsx";
+import {ConsumptionAssistant} from "./components/ConsumptionAssistant.jsx";
 import {SettingsPage} from "./components/SettingsPage.jsx";
 
 export function Panel() {
@@ -21,6 +23,8 @@ export function Panel() {
   const passwordBox = useRef(null);
   const pasteRequest = useRef(0);
   const accountRequest = useRef(0);
+  const accountDirty = useRef(false);
+  const flushCredentials = useRef(null);
   const [panelVisible, setPanelVisible] = useState(true);
   const [accountOpen, setAccountOpen] = useState(false);
   const [time, setTime] = useState(null);
@@ -30,6 +34,12 @@ export function Panel() {
   const connectionStart = page === "status" ? portal?.startedAt : null;
   const change = (field, value) => send("settings", {[field]: value});
 
+  function saveAccount() {
+    if (!accountDirty.current || !username.trim() || !password) return;
+    accountDirty.current = false;
+    send("account", {username: username.trim(), password});
+  }
+
   useEffect(() => {
     if (connectionStart == null) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -38,17 +48,24 @@ export function Panel() {
   }, [connectionStart]);
 
   useEffect(() => {
+    if (panelVisible && page === "consumption") send("consumptionRefreshIfNeeded");
+  }, [panelVisible, page]);
+
+  useEffect(() => {
     window.hotspotUpdate = setState;
     window.hotspotShow = () => setPanelVisible(true);
     window.hotspotDismiss = () => {
+      flushCredentials.current?.();
       accountRequest.current++;
       pasteRequest.current++;
       setPanelVisible(false);
+      setUsername("");
       setPassword("");
       setPasswordVisible(false);
     };
     window.hotspotFillAccount = (name, secret, request) => {
       if (request !== accountRequest.current) return;
+      accountDirty.current = false;
       setUsername(name);
       setPassword(secret);
     };
@@ -59,6 +76,7 @@ export function Panel() {
       const start = input.selectionStart ?? input.value.length;
       const end = input.selectionEnd ?? start;
       const inserted = value.replace(/[\r\n]/g, "");
+      accountDirty.current = true;
       setPassword(input.value.slice(0, start) + inserted + input.value.slice(end));
       requestAnimationFrame(() => input.setSelectionRange(start + inserted.length, start + inserted.length));
     };
@@ -67,16 +85,22 @@ export function Panel() {
 
   useEffect(() => {
     const request = ++accountRequest.current;
-    if (panelVisible && page === "settings" && accountOpen && state.hasCredentials) {
+    if (panelVisible && page === "settings" && accountOpen && state.hasCredentials && !accountDirty.current) {
       send("readAccount", {request});
     }
     return () => {
       accountRequest.current++;
       pasteRequest.current++;
-      setPassword("");
-      setPasswordVisible(false);
     };
   }, [panelVisible, page, accountOpen, state.hasCredentials]);
+
+  useEffect(() => {
+    if (panelVisible && page === "settings" && accountOpen) return;
+    accountDirty.current = false;
+    setUsername("");
+    setPassword("");
+    setPasswordVisible(false);
+  }, [panelVisible, page, accountOpen]);
 
   useEffect(() => {
     const panel = document.querySelector("main");
@@ -124,6 +148,7 @@ export function Panel() {
     send("copyPassword", {value: input.value.slice(start, end)});
     if (key === "x") {
       accountRequest.current++;
+      accountDirty.current = true;
       setPassword(input.value.slice(0, start) + input.value.slice(end));
       requestAnimationFrame(() => input.setSelectionRange(start, start));
     }
@@ -140,7 +165,11 @@ export function Panel() {
           aria-label={t("صفحه")}
           items={translated(pages)}
           value={page}
-          onValueChange={value => { if (value) setPage(value); }}
+          onValueChange={value => {
+            if (!value || value === page) return;
+            flushCredentials.current?.();
+            setPage(value);
+          }}
         />
       </header>
       <StatusPage
@@ -157,8 +186,21 @@ export function Panel() {
         number={number}
         onAddAccount={() => { setAccountOpen(true); setPage("settings"); }}
       />
+      <ConsumptionPage
+        hidden={page !== "consumption"}
+        panelVisible={panelVisible}
+        state={state}
+        rtl={rtl}
+        t={t}
+        number={number}
+      />
+      <ConsumptionAssistant
+        hidden={page !== "assistant"}
+        t={t}
+      />
       <SettingsPage
         hidden={page !== "settings"}
+        panelVisible={panelVisible}
         state={state}
         setState={setState}
         preferences={preferences}
@@ -182,7 +224,9 @@ export function Panel() {
         setPasswordVisible={setPasswordVisible}
         passwordBox={passwordBox}
         accountRequest={accountRequest}
-        requestPaste={requestPaste}
+        accountDirty={accountDirty}
+        saveAccount={saveAccount}
+        flushCredentials={flushCredentials}
         passwordKeys={passwordKeys}
       />
     </main>

@@ -4,8 +4,10 @@ import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let preview = CommandLine.arguments.contains("--preview")
+    let preview = CommandLine.arguments.contains("--preview") &&
+        (CommandLine.arguments.contains("--verify-panel") || CommandLine.arguments.contains("--verify-reports"))
     lazy var monitor = Monitor(preview: preview)
+    lazy var consumption = ConsumptionService(monitor: monitor)
     private var statusItem: NSStatusItem?
     private var popup: AnchoredWindow?
     private var panelSize = NSSize(width: 340, height: 205)
@@ -21,6 +23,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--preview"), !preview {
+            fputs("Preview requires --verify-panel or --verify-reports. Launch without --preview for live data.\n", stderr)
+            exit(2)
+        }
+        if CommandLine.arguments.contains("--verify-avalai") {
+            Task { await verifyAvalai() }
+            return
+        }
+        if CommandLine.arguments.contains("--consumption-test") {
+            Task { @MainActor in
+                _ = consumption
+                monitor.hasCredentials = true
+                for _ in 0..<360 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !consumption.loading && (consumption.lastUpdated != nil || consumption.errorMessage != nil) { break }
+                }
+                let credit = consumption.credit.map { String(format: "%.2f", $0) } ?? "nil"
+                let recharge = consumption.rechargeDeposit.map { String(format: "%.2f", $0) } ?? "nil"
+                let currentDeviceMatched = consumption.snapshot().currentDeviceSessionId != nil
+                let hourly = consumption.recentHourlyUsage(hours: 24)
+                let hourlyTotal = hourly.reduce(0) { $0 + $1.bytesIn + $1.bytesOut }
+                let busiest = hourly.max { ($0.bytesIn + $0.bytesOut) < ($1.bytesIn + $1.bytesOut) }
+                let logged = consumption.connections.filter(\.successful)
+                    .reduce(0) { $0 + $1.bytesIn + $1.bytesOut }
+                print("CONSUMPTION_TEST credit=\(credit) recharge=\(recharge) sessions=\(consumption.sessions.count) currentDeviceMatched=\(currentDeviceMatched) connections=\(consumption.connections.count) changes=\(consumption.creditChanges.count) hourly24=\(Int(hourlyTotal / 1_000_000))MB peak=\(busiest?.label ?? "none") loggedTotal=\(Int(logged / 1_000_000))MB error=\(consumption.errorMessage ?? "none")")
+                let probe = consumption.answer(.init(metric: .usage, from: nil, through: nil,
+                                                     lastHours: 12, averagePerHour: true), persian: true)
+                print("ASSISTANT_HOURLY " + probe.replacingOccurrences(of: "\n", with: " | "))
+                exit(consumption.lastUpdated != nil && !consumption.loading && consumption.errorMessage == nil ? 0 : 1)
+            }
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem?.button?.target = self
@@ -51,6 +85,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.boot()
         if CommandLine.arguments.contains("--show") || preview || (isLoginLaunch == false && !UserDefaults.standard.bool(forKey: "seen-window")) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.showPanel() }
+        }
+    }
+
+    private func verifyAvalai() async {
+        do {
+            let query = try await UsageAssistant.interpret(
+                "از ۲۰۲۶-۱۲-۰۱ تا ۲۰۲۶-۱۲-۰۹ چقدر دانلود کردم؟", previous: nil)
+            guard query.metric == .download, query.from == "2026-12-01", query.through == "2026-12-09" else {
+                fputs("Date-range mismatch: \(query)\n", stderr)
+                throw UsageAssistant.Failure.invalidResponse
+            }
+            let followup = try await UsageAssistant.interpret("آپلود توی همین بازه چی؟", previous: query)
+            guard followup.metric == .upload, followup.from == query.from, followup.through == query.through else {
+                fputs("Follow-up mismatch: \(followup)\n", stderr)
+                throw UsageAssistant.Failure.invalidResponse
+            }
+            let hourly = try await UsageAssistant.interpret(
+                "الان ۱۲ ساعت اخیر میانگین چقدر مصرف داشتم؟", previous: query)
+            guard hourly.metric == .usage, hourly.lastHours == 12, hourly.averagePerHour == true,
+                  hourly.from == nil, hourly.through == nil else {
+                fputs("Hourly average mismatch: \(hourly)\n", stderr)
+                throw UsageAssistant.Failure.invalidResponse
+            }
+            print("AvalAI date range, follow-up, and 12-hour average checks passed.")
+            exit(0)
+        } catch {
+            fputs("AvalAI verification failed: \(error)\n", stderr)
+            exit(1)
         }
     }
 
@@ -202,14 +264,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let visible = (bar.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         let left = max(visible.minX + 6, min(anchor.midX - panelSize.width / 2, visible.maxX - panelSize.width - 6))
         let bottom = min(anchor.minY, visible.isEmpty ? anchor.minY : visible.maxY)
-        popup.setFrame(NSRect(x: left, y: bottom - panelSize.height - 5,
-                              width: panelSize.width, height: panelSize.height), display: true)
+        let available = visible.isEmpty ? panelSize.height : max(60, bottom - visible.minY - 11)
+        let height = min(panelSize.height, available)
+        let frame = NSRect(x: left, y: bottom - height - 5, width: panelSize.width, height: height)
+        if popup.frame != frame { popup.setFrame(frame, display: true) }
     }
 
     private func showPanel() {
         guard statusItem?.button?.window != nil, !panelOpen else { return }
         if popup == nil {
-            let panel = GlassPanel(monitor: monitor)
+            let panel = GlassPanel(monitor: monitor, consumption: consumption)
             let window = AnchoredWindow(contentRect: NSRect(origin: .zero, size: panelSize),
                                         styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered, defer: false)
@@ -243,13 +307,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.makeKeyAndOrderFront(nil)
         (popup.contentViewController as? GlassPanel)?.reveal()
         animatePanel(popup, opening: true)
-        if preview, CommandLine.arguments.contains("--verify-panel"),
+        let verifyReports = CommandLine.arguments.contains("--verify-reports")
+        if preview, verifyReports || CommandLine.arguments.contains("--verify-panel"),
            let panel = popup.contentViewController as? GlassPanel {
             Task {
                 do {
                     guard makeStatusMenu().items.filter({ !$0.isSeparatorItem }).map(\.title) ==
                             ["باز کردن", "درباره", "خروج", "حذف برنامه"] else { exit(1) }
                     try await panel.verify()
+                    if verifyReports {
+                        let first = consumption.reportPage(credit: true, from: "", through: "", page: 0)
+                        let next = consumption.reportPage(credit: true, from: "", through: "", page: 1)
+                        let filtered = consumption.reportPage(credit: false, from: "", through: "2026-01-01", page: 0)
+                        guard first.creditChanges.count == 8, next.creditChanges.count == 1, filtered.count == 0 else { exit(1) }
+                        guard let dayStart = ConsumptionService.portalDate("2026-12-16 00:00:00"),
+                              let dayEnd = ConsumptionService.portalDate("2026-12-17 00:00:00") else { exit(1) }
+                        let hourly = consumption.hourlyUsage(from: dayStart, through: dayEnd)
+                        let spread = hourly.reduce(0) { $0 + $1.bytesIn + $1.bytesOut }
+                        let busiest = hourly.max { ($0.bytesIn + $0.bytesOut) < ($1.bytesIn + $1.bytesOut) }
+                        guard hourly.count == 24, spread >= 785_623_581, spread <= 828_623_583,
+                              busiest?.label == "10:00" else {
+                            fputs("Hourly spread: \(hourly.count) buckets, \(spread) bytes, peak \(busiest?.label ?? "none")\n", stderr)
+                            exit(1)
+                        }
+                        print("Usage panel and saved-report checks passed.")
+                        exit(0)
+                    }
                     guard makeStatusMenu().items.filter({ !$0.isSeparatorItem }).map(\.title) ==
                             ["Open", "About", "Quit", "Uninstall"] else { exit(1) }
                     try await panel.verifyHelperPicker()

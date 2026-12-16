@@ -5,6 +5,7 @@ import WebKit
 @MainActor
 final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDelegate {
     private let monitor: Monitor
+    private let consumption: ConsumptionService
     var resize: ((NSSize) -> Void)?
     var languageChanged: ((String) -> Void)?
     var pickerChanged: ((Bool) -> Void)?
@@ -13,6 +14,12 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
     private var subscriptions = Set<AnyCancellable>()
     private var webView: WKWebView?
     private var ready = false
+    private var assistantTask: Task<Void, Never>?
+    private var assistantQuery: UsageAssistant.Query?
+    private var avalaiKeyStatus = "unknown"
+    private var avalaiKeyRevision = 0
+    private var avalaiKeyWrite: Task<Void, Never>?
+    private var previewAvalaiKey = "saved-preview-key"
     private var theme = UserDefaults.standard.string(forKey: "panel-theme") ?? "system"
     private var language: String
     private lazy var happIcon = appIcon(NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.happ.www")?.path ?? "/Applications/Happ.app")
@@ -32,11 +39,15 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
         return "data:image/png;base64," + png.base64EncodedString()
     }
 
-    init(monitor: Monitor) {
+    init(monitor: Monitor, consumption: ConsumptionService) {
         self.monitor = monitor
+        self.consumption = consumption
         language = !monitor.preview && UserDefaults.standard.string(forKey: "panel-language") == "en" ? "en" : "fa"
         super.init(nibName: nil, bundle: nil)
         monitor.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { self?.publish() }
+        }.store(in: &subscriptions)
+        consumption.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.publish() }
         }.store(in: &subscriptions)
     }
@@ -138,10 +149,12 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
         let snapshot: [String: Any] = [
             "preferences": preferences, "hasCredentials": monitor.hasCredentials, "health": monitor.health.rawValue,
             "theme": theme, "language": language, "saving": monitor.saving,
+            "avalaiKeyStatus": avalaiKeyStatus,
             "traffic": encoded(monitor.traffic), "portalStats": encoded(monitor.portalStats),
             "publicAddress": monitor.publicAddress as Any? ?? NSNull(),
             "pingMilliseconds": monitor.pingMilliseconds as Any? ?? NSNull(),
             "happIcon": happIcon, "helperIcon": helperIcon,
+            "consumption": encoded(consumption.snapshot()),
             "login": monitor.loginStatus == .enabled ? "enabled" : monitor.loginStatus == .requiresApproval ? "approval" : "disabled"
         ]
         Task { @MainActor in
@@ -165,7 +178,18 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             const settle = () => new Promise(resolve => setTimeout(resolve, 250));
             const selected = label => find(label)?.getAttribute('aria-checked') === 'true';
             if (!selected('وضعیت') || find('وضعیت').offsetLeft <= find('تنظیمات').offsetLeft) return 'RTL order';
+            const head = document.querySelector('header');
+            const headContent = Math.max(
+                document.querySelector('.identity').getBoundingClientRect().width,
+                document.querySelector('.tabs').getBoundingClientRect().width
+            );
+            if (headContent > head.clientWidth + 1) return 'Header overflow ' + headContent + '/' + head.clientWidth;
             if (document.querySelectorAll('.traffic-meter').length !== 2 || document.querySelector('.connected-since')?.textContent === '—') return 'Persian traffic';
+            if (getComputedStyle(document.querySelector('.connection')).borderBlockStartWidth !== '1px') return 'Status section divider';
+            find('مصرف').click();
+            await settle();
+            if (document.querySelectorAll('.c-credit-value')[1]?.textContent !== '۱۰٬۷۷۲ مگابایت') return 'Persian recharge balance';
+            if (document.querySelector('.c-session-device')?.textContent !== 'این مک') return 'Persian current device';
             find('تنظیمات').click();
             await settle();
             if (!selected('تنظیمات') || !document.querySelector('[aria-label="ساعت بازنشانی"]')) return 'Persian settings';
@@ -176,12 +200,15 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             await settle();
             if (document.documentElement.dir !== 'ltr' || !selected('Settings') || !document.querySelector('[aria-label="Reset time"]')) return 'English settings';
             if (find('Save settings')) return 'Manual save remains';
-            const vpn = Array.from(document.querySelectorAll('summary')).find(node => node.textContent === 'VPN');
+            const disclosure = title => Array.from(document.querySelectorAll('.settings-disclosure-trigger')).find(node => node.textContent.startsWith(title));
+            const disclosurePanel = trigger => document.getElementById(trigger.getAttribute('aria-controls'));
+            const vpn = disclosure('VPN');
+            if (!disclosurePanel(vpn).inert || disclosurePanel(vpn).offsetHeight !== 0) return 'Closed VPN disclosure';
             vpn.click();
             await settle();
-            if (!vpn.parentElement.querySelector('.vpn-icons svg')) return 'VPN icon';
+            if (!vpn.parentElement.querySelector('.vpn-icons svg') || disclosurePanel(vpn).inert || disclosurePanel(vpn).offsetHeight === 0) return 'Open VPN disclosure';
             vpn.click();
-            const account = Array.from(document.querySelectorAll('summary')).find(node => node.textContent.startsWith('University account'));
+            const account = disclosure('University account');
             account.click();
             await settle();
             const field = document.querySelector('[aria-label="Password"]');
@@ -206,15 +233,38 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             document.querySelector('[aria-label="Hide password"]').click();
             await settle();
             if (field.type !== 'password') return 'Hide password';
-            find('Save account').click();
-            await settle();
-            if (field.value !== 'preview' || field.type !== 'password' || document.querySelector('.settings > small')) return 'Quiet account save';
+            if (find('Save account') || find('Save API key')) return 'Manual credential save buttons';
             account.click();
             await settle();
-            if (field.value !== '') return 'Clear closed password field';
+            if (field.value !== '' || !disclosurePanel(account).inert || disclosurePanel(account).offsetHeight !== 0) return 'Clear closed password field';
             account.click();
             await settle();
-            if (field.value !== 'preview' || field.type !== 'password') return 'Reload edited password';
+            if (field.value !== 'preview' || field.type !== 'password') return 'Account autosave after closing';
+            const keySummary = disclosure('Assistant API key');
+            keySummary.click();
+            await settle();
+            const keyField = document.querySelector('.avalai-key-form input');
+            if (keyField.type !== 'password' || keyField.value !== 'saved-preview-key') return 'Load masked API key on open';
+            if (document.querySelector('[aria-label="Paste API key"], [aria-label="Paste password"]')) return 'Paste buttons remain';
+            document.querySelector('[aria-label="Show API key"]').click();
+            await settle();
+            if (keyField.type !== 'text' || keyField.value !== 'saved-preview-key') return 'Reveal the loaded API key';
+            if (keySummary.textContent !== 'Assistant API key · Saved') return 'Saved API key status';
+            document.querySelector('[aria-label="Hide API key"]').click();
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(keyField, 'edited-preview-key');
+            keyField.dispatchEvent(new Event('input', {bubbles: true}));
+            await settle();
+            if (keyField.value !== 'edited-preview-key') return 'API key edit';
+            keySummary.click();
+            await settle();
+            if (keyField.value || !keySummary.textContent.endsWith('Saved') || !disclosurePanel(keySummary).inert || disclosurePanel(keySummary).offsetHeight !== 0) return 'API key autosave after closing';
+            keySummary.click();
+            await settle();
+            if (keyField.value !== 'edited-preview-key' || keyField.type !== 'password') return 'Load edited API key masked on reopen';
+            document.querySelector('[aria-label="Show API key"]').click();
+            await settle();
+            if (keyField.value !== 'edited-preview-key' || keyField.type !== 'text') return 'Reveal edited API key';
+            keySummary.click();
             document.querySelector('[aria-label="Nightly reset"]').click();
             await settle();
             if (document.querySelector('[aria-label="Reset time"]')) return 'Nightly reset was not saved';
@@ -239,6 +289,80 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
             await settle();
             if (document.querySelector('.signal')?.dataset.health !== 'paused') return 'Paused indicator';
             if (document.querySelector('.traffic-speed')?.textContent !== '—') return 'Paused traffic';
+            find('Usage').click();
+            await settle();
+            if (!selected('Usage')) return 'Usage tab';
+            const credits = [...document.querySelectorAll('.c-credit-value')].map(node => node.textContent);
+            if (credits.join('|') !== '14.7 MB|10,772 MB') return 'Credit values: ' + credits.join('|');
+            const cards = () => [...document.querySelectorAll('.c-session')];
+            const trigger = card => card.querySelector('.c-session-card');
+            const active = card => trigger(card).getAttribute('aria-expanded') === 'true';
+            const actions = card => card.querySelector('.c-session-actions');
+            if (cards().length !== 2 || cards().some(card => !actions(card).inert)) return 'Collapsed session cards';
+            const [first, second] = cards();
+            if (first.querySelector('.c-session-device')?.textContent !== 'This Mac' ||
+                second.querySelector('.c-session-device')) return 'Current session identity';
+            const firstAddress = first.querySelector('bdi').textContent;
+            trigger(first).click();
+            await settle();
+            if (!active(first) || active(second) || actions(first).inert ||
+                getComputedStyle(first.querySelector('.c-session-main')).filter === 'none') return 'Session card reveal';
+            trigger(second).click();
+            await settle();
+            if (active(first) || !active(second)) return 'Session card switch';
+            second.querySelector('.c-session-back').click();
+            await settle();
+            if (active(second) || !actions(second).inert || cards().length !== 2) return 'Session card back';
+            trigger(second).click();
+            await settle();
+            trigger(second).click();
+            await settle();
+            if (active(second)) return 'Session card toggle';
+            trigger(second).click();
+            await settle();
+            actions(second).querySelector('button').click();
+            await settle();
+            if (cards().length !== 1 || cards()[0].querySelector('bdi').textContent !== firstAddress) return 'Targeted preview disconnect';
+            if (find('All reports') || find('Refresh') || document.querySelector('.c-history-row')) return 'Extra usage controls';
+            const bars = document.querySelectorAll('.c-hourly-bar');
+            if (bars.length !== 24 || !document.querySelector('.c-hourly-meta')) return 'Hourly usage section';
+            find('Assistant').click();
+            await settle();
+            if (!selected('Assistant')) return 'Assistant tab';
+            Array.from(document.querySelectorAll('.c-assistant-prompt')).find(node => node.textContent.includes('How much did I download last week?')).click();
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (document.querySelectorAll('.c-assistant-wait[role="status"] .c-assistant-dots i').length !== 3) return 'Assistant waiting indicator';
+            await new Promise(resolve => setTimeout(resolve, 500));
+            const log = document.querySelector('.c-assistant-log');
+            if (log.dataset.overflow !== 'false' || getComputedStyle(log).scrollbarWidth !== 'none') return 'Scrollbar visible on short chat';
+            const answerBubble = log.querySelector('[data-role="assistant"]');
+            const reply = answerBubble?.textContent;
+            if (!reply?.includes('Total usage: 785.62 MB') || !reply.includes('Based on') && !reply.includes('Grouped by session start')) return 'Assistant local data';
+            if (!answerBubble.querySelector('strong') || !answerBubble.querySelector('li') || log.querySelector('.c-assistant-wait')) return 'Assistant rendered Markdown';
+            const bubblesAligned = () => {
+                const logRect = log.getBoundingClientRect();
+                const userRect = log.querySelector('[data-role="user"]').getBoundingClientRect();
+                const answerRect = answerBubble.getBoundingClientRect();
+                return Math.abs(userRect.right - logRect.right) < 1 && Math.abs(answerRect.left - logRect.left) < 1;
+            };
+            if (!bubblesAligned()) return 'Assistant English alignment';
+            document.documentElement.dir = 'rtl';
+            if (!bubblesAligned()) return 'Assistant Persian alignment';
+            document.documentElement.dir = 'ltr';
+            const form = document.querySelector('.c-assistant-form');
+            const question = form.querySelector('input');
+            for (const text of ['How much did I use yesterday?', 'What about upload?']) {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(question, text);
+                question.dispatchEvent(new Event('input', {bubbles: true}));
+                form.requestSubmit();
+                await new Promise(resolve => setTimeout(resolve, 550));
+            }
+            if (getComputedStyle(log).overflowY !== 'auto' || log.dataset.overflow !== 'true' || log.scrollHeight <= log.clientHeight) return 'Assistant log does not scroll';
+            if (log.scrollHeight - log.clientHeight - log.scrollTop > 2) return 'Assistant did not follow newest reply';
+            const composerTop = form.getBoundingClientRect().top;
+            log.scrollTop = 0;
+            if (log.scrollTop !== 0 || form.getBoundingClientRect().top !== composerTop) return 'Assistant composer moved with the log';
+            if (getComputedStyle(document.documentElement).overflowY !== 'hidden') return 'Panel vertical scrolling enabled';
             if (document.documentElement.scrollWidth > innerWidth || getComputedStyle(document.documentElement).scrollbarWidth !== 'none') return 'Scrollbars';
             return 'passed';
             """
@@ -258,12 +382,62 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
         switch action {
         case "ready": ready = true; publish()
         case "resize":
-            if let height = body["height"] as? Int, (60...1500).contains(height) {
-                let limit = Int((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 650) - 35
-                let next = NSSize(width: 340, height: min(height, limit, 570))
-                resize?(next)
+            if let height = body["height"] as? Int, height >= 60 {
+                resize?(NSSize(width: 340, height: height))
             }
         case "toggle": monitor.toggleMonitoring()
+        case "consumptionRefresh": consumption.refresh()
+        case "consumptionRefreshIfNeeded": consumption.refreshIfNeeded()
+        case "assistantReset":
+            assistantTask?.cancel()
+            assistantTask = nil
+            assistantQuery = nil
+        case "assistantAsk":
+            guard let webView, let request = body["request"] as? String, request.utf8.count <= 80,
+                  let question = body["question"] as? String, (1...2000).contains(question.utf8.count) else { return }
+            assistantTask?.cancel()
+            assistantTask = Task { [weak self, weak webView] in
+                guard let self else { return }
+                let persian = language != "en"
+                let answer: String
+                do {
+                    let query: UsageAssistant.Query
+                    if monitor.preview {
+                        query = .init(metric: .usage, from: "2026-12-16", through: "2026-12-16")
+                    } else {
+                        query = try await UsageAssistant.interpret(question, previous: assistantQuery)
+                    }
+                    try Task.checkCancellation()
+                    if query.metric != .unsupported && query.metric != .help { assistantQuery = query }
+                    answer = consumption.answer(query, persian: persian)
+                } catch {
+                    switch error as? UsageAssistant.Failure {
+                    case .missingKey: answer = persian ? "کلید API دستیار را در تنظیمات برنامه وارد کن." : "Enter the assistant API key in the app settings."
+                    case .invalidKey: answer = persian ? "AvalAI کلید را نپذیرفت." : "AvalAI rejected the API key."
+                    case .invalidResponse: answer = persian ? "بازه یا نوع گزارش روشن نبود. لطفاً سؤال را دقیق‌تر بپرس." : "Try making the date range or report type more specific."
+                    default: answer = persian ? "AvalAI پاسخ نداد. دوباره تلاش کن." : "AvalAI did not respond. Please try again."
+                    }
+                }
+                guard !Task.isCancelled, let webView else { return }
+                _ = try? await webView.callAsyncJavaScript("window.hotspotAssistant?.(request, answer)",
+                    arguments: ["request": request, "answer": answer], in: nil, contentWorld: .page)
+            }
+        case "consumptionReport":
+            guard let webView, let request = body["request"] as? Int,
+                  let credit = body["credit"] as? Bool, let page = body["page"] as? Int,
+                  let from = body["from"] as? String, let through = body["through"] as? String,
+                  [from, through].allSatisfy({ $0.isEmpty || $0.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil }),
+                  let result = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(
+                    consumption.reportPage(credit: credit, from: from, through: through, page: page)
+                  )) else { return }
+            Task { @MainActor in
+                _ = try? await webView.callAsyncJavaScript("window.hotspotReport?.(request, result)",
+                    arguments: ["request": request, "result": result], in: nil, contentWorld: .page)
+            }
+        case "disconnect":
+            if let sessionId = body["sessionId"] as? String, sessionId.utf8.count <= 512 {
+                consumption.disconnect(sessionId: sessionId)
+            }
         case "language":
             if let value = body["value"] as? String, ["fa", "en"].contains(value) {
                 language = value
@@ -295,6 +469,44 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
                username.utf8.count <= 512, password.utf8.count <= 4096 {
                 monitor.saveAccount(username: username, password: password)
             }
+        case "readAvalaiKey":
+            guard view.window?.isVisible == true, let request = body["request"] as? Int else { return }
+            let revision = avalaiKeyRevision
+            Task { [weak self, weak webView] in
+                guard let self else { return }
+                await avalaiKeyWrite?.value
+                let stored = monitor.preview
+                    ? (status: previewAvalaiKey.isEmpty ? "missing" : "saved", key: previewAvalaiKey)
+                    : await Task.detached { UsageAssistant.savedKey() }.value
+                guard avalaiKeyRevision == revision, view.window?.isVisible == true, let webView else { return }
+                avalaiKeyStatus = stored.status
+                publish()
+                _ = try? await webView.callAsyncJavaScript("window.hotspotFillAvalaiKey?.(value, request)",
+                    arguments: ["value": stored.key, "request": request], in: nil, contentWorld: .page)
+            }
+        case "saveAvalaiKey":
+            guard let value = body["value"] as? String else { return }
+            avalaiKeyRevision += 1
+            let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard key.utf8.count <= 4096, !key.contains(where: { $0.isWhitespace }) else {
+                avalaiKeyStatus = "invalid"
+                publish()
+                return
+            }
+            avalaiKeyStatus = "saving"
+            publish()
+            let previous = avalaiKeyWrite
+            let revision = avalaiKeyRevision
+            avalaiKeyWrite = Task { [weak self] in
+                await previous?.value
+                guard let self else { return }
+                if monitor.preview { previewAvalaiKey = key }
+                let saved = monitor.preview ? true : await Task.detached { UsageAssistant.saveKey(key) }.value
+                guard avalaiKeyRevision == revision else { return }
+                avalaiKeyWrite = nil
+                avalaiKeyStatus = saved ? (key.isEmpty ? "missing" : "saved") : "failed"
+                publish()
+            }
         case "readAccount":
             guard view.window?.isVisible == true, let request = body["request"] as? Int else { return }
             monitor.loadAccount { [weak self] username, password in
@@ -304,11 +516,12 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
                         arguments: ["username": username, "password": password, "request": request], in: nil, contentWorld: .page)
                 }
             }
-        case "pastePassword":
+        case "pastePassword", "pasteAvalaiKey":
             guard let webView, let request = body["request"] as? Int,
                   let value = clipboard.string(forType: .string), value.utf8.count <= 4096 else { return }
+            let callback = action == "pasteAvalaiKey" ? "hotspotPasteAvalaiKey" : "hotspotPastePassword"
             Task { @MainActor in
-                _ = try? await webView.callAsyncJavaScript("window.hotspotPastePassword?.(value, request)",
+                _ = try? await webView.callAsyncJavaScript("window.\(callback)?.(value, request)",
                     arguments: ["value": value, "request": request], in: nil, contentWorld: .page)
             }
         case "copyPassword":
