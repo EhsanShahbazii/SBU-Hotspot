@@ -24,3 +24,18 @@ export const formatDuration = (elapsed, rtl) => {
     .map(([value, unit, persian]) => new Intl.NumberFormat(rtl ? "fa-IR" : "en-US").format(value)
       + " " + (rtl ? persian : unit + (value === 1 ? "" : "s"))).join(rtl ? " و " : " ");
 };
+
+export const formatRechargeDeposit = (megabytes, rtl) => {
+  if (!Number.isFinite(megabytes)) return "—";
+  return `${new Intl.NumberFormat(rtl ? "fa-IR" : "en-US", {maximumFractionDigits: 2}).format(megabytes)} ${rtl ? "مگابایت" : "MB"}`;
+};
+
+export const formatCredit = (megabytes, rtl) => {
+  if (megabytes == null || !Number.isFinite(megabytes)) return "—";
+  const format = (value, digits) =>
+    new Intl.NumberFormat(rtl ? "fa-IR" : "en-US", {maximumFractionDigits: digits}).format(value);
+  if (Math.abs(megabytes) >= 1024) {
+    return `${format(megabytes / 1024, 2)} ${rtl ? "گیگابایت" : "GB"}`;
+  }
+  return `${format(megabytes, 1)} ${rtl ? "مگابایت" : "MB"}`;
+};

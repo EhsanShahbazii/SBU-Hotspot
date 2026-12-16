@@ -1,13 +1,111 @@
-import React from "react";
+import React, {useEffect, useId, useRef, useState} from "react";
 import {Button, Input, Stepper} from "glisse";
 import {items, themes} from "../i18n/translations.js";
 import {send} from "../utils/bridge.js";
 import {clock} from "../utils/format.js";
 import {Row, Segments, Switch} from "./Common.jsx";
-import {clipboard, eye, Glyph, shield} from "./Icons.jsx";
+import {eye, Glyph, shield} from "./Icons.jsx";
+
+function SettingsDisclosure({open, onToggle, label, children}) {
+  const id = useId();
+  return (
+    <div className="settings-disclosure" data-open={open}>
+      <button type="button" className="settings-disclosure-trigger"
+        aria-expanded={open} aria-controls={id} onClick={onToggle}>{label}</button>
+      <div className="settings-disclosure-panel" id={id} inert={!open}>
+        <div className="settings-disclosure-content">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function AvalaiKeySettings({active, status, flushKey, t}) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [visible, setVisible] = useState(false);
+  const request = useRef(0);
+  const dirty = useRef(false);
+  const box = useRef(null);
+  const keyLabel = t("کلید API دستیار");
+  const storedLabel = status === "saved" ? t("ذخیره شده") : "";
+  const problem = {
+    invalid: "کلید نباید فاصله داشته باشد.",
+    failed: "کلید ذخیره نشد. دوباره تلاش کن.",
+    unavailable: "خواندن کلید ذخیره‌شده ممکن نشد.",
+  }[status];
+
+  function saveKey() {
+    if (!dirty.current) return;
+    dirty.current = false;
+    send("saveAvalaiKey", {value: key.trim()});
+  }
+  flushKey.current = saveKey;
+
+  useEffect(() => {
+    if (!active) setOpen(false);
+    if (!active || !open) {
+      request.current++;
+      dirty.current = false;
+      setKey("");
+      setVisible(false);
+      return;
+    }
+    window.hotspotPasteAvalaiKey = (value, response) => {
+      if (response !== request.current) return;
+      dirty.current = true;
+      setKey(value.trim());
+    };
+    window.hotspotFillAvalaiKey = (value, response) => {
+      if (response !== request.current || !value) return;
+      setKey(value);
+    };
+    send("readAvalaiKey", {request: ++request.current});
+    return () => {
+      request.current++;
+      delete window.hotspotPasteAvalaiKey;
+      delete window.hotspotFillAvalaiKey;
+    };
+  }, [active, open]);
+
+  function paste() {
+    box.current?.querySelector("input")?.focus();
+    send("pasteAvalaiKey", {request: ++request.current});
+  }
+
+  return (
+    <SettingsDisclosure open={open} label={keyLabel + (storedLabel ? " · " + storedLabel : "")}
+      onToggle={() => {
+        if (open) saveKey();
+        setOpen(!open);
+      }}>
+      <form className="avalai-key-form"
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveKey(); }}
+        onSubmit={event => { event.preventDefault(); saveKey(); }}>
+        <div className="password-box" ref={box}>
+          <Input size="sm" dir="ltr" type={visible ? "text" : "password"}
+            aria-label={keyLabel} autoComplete="off" autoCorrect="off"
+            autoCapitalize="none" spellCheck={false} maxLength={4096} placeholder={keyLabel}
+            value={key} aria-describedby={problem ? "avalai-key-error" : undefined}
+            onValueChange={value => { request.current++; dirty.current = true; setKey(value); }}
+            onKeyDown={event => {
+              if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v") {
+                event.preventDefault();
+                paste();
+              }
+            }}/>
+          <Button type="button" size="sm" className="password-tool" disabled={!key}
+            aria-pressed={visible} aria-label={t(visible ? "پنهان کردن کلید API" : "نمایش کلید API")}
+            onClick={() => setVisible(value => !value)}><Glyph path={visible ? eye + "M3 3l18 18" : eye}/></Button>
+        </div>
+        {problem && <small id="avalai-key-error" role="alert">{t(problem)}</small>}
+      </form>
+    </SettingsDisclosure>
+  );
+}
 
 export function SettingsPage({
   hidden,
+  panelVisible,
   state,
   setState,
   preferences,
@@ -31,9 +129,17 @@ export function SettingsPage({
   setPasswordVisible,
   passwordBox,
   accountRequest,
-  requestPaste,
+  accountDirty,
+  saveAccount,
+  flushCredentials,
   passwordKeys,
 }) {
+  const flushKey = useRef(null);
+  const [vpnOpen, setVpnOpen] = useState(false);
+  flushCredentials.current = () => {
+    saveAccount();
+    flushKey.current?.();
+  };
   return (
     <section className="page settings" hidden={hidden}>
       <Row label={t("زبان")}>
@@ -100,8 +206,7 @@ export function SettingsPage({
           <Stepper dir="ltr" size="sm" aria-label={t(aria)} value={preferences[key]} min={min} max={120} onValueChange={value => change(key, value)}/>
         </Row>
       ))}
-      <details>
-        <summary>{t("فیلترشکن")}</summary>
+      <SettingsDisclosure open={vpnOpen} label={t("فیلترشکن")} onToggle={() => setVpnOpen(!vpnOpen)}>
         <Row
           label={
             <span className="vpn-label">
@@ -118,17 +223,16 @@ export function SettingsPage({
           {preferences.vpnHelper && <Button size="sm" onClick={() => change("vpnHelper", "")}>{t("خودکار")}</Button>}
           <Button size="sm" onClick={() => send("chooseHelper")}>{t("انتخاب")}</Button>
         </Row>
-      </details>
-      <details open={accountOpen} onToggle={event => setAccountOpen(event.currentTarget.open)}>
-        <summary>{t("حساب دانشگاه")}{state.hasCredentials ? " · " + t("ذخیره شده") : ""}</summary>
+      </SettingsDisclosure>
+      <SettingsDisclosure open={accountOpen}
+        label={t("حساب دانشگاه") + (state.hasCredentials ? " · " + t("ذخیره شده") : "")}
+        onToggle={() => {
+          if (accountOpen) saveAccount();
+          setAccountOpen(!accountOpen);
+        }}>
         <form
-          onSubmit={event => {
-            event.preventDefault();
-            if (state.saving || !username || !password) return;
-            accountRequest.current++;
-            send("account", {username, password});
-            setPasswordVisible(false);
-          }}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveAccount(); }}
+          onSubmit={event => { event.preventDefault(); saveAccount(); }}
         >
           <Input
             size="sm"
@@ -136,7 +240,7 @@ export function SettingsPage({
             placeholder={t("شناسهٔ بهشتی")}
             autoComplete="off"
             value={username}
-            onValueChange={value => { accountRequest.current++; setUsername(value); }}
+            onValueChange={value => { accountRequest.current++; accountDirty.current = true; setUsername(value); }}
           />
           <div className="password-box" ref={passwordBox}>
             <Input
@@ -149,12 +253,9 @@ export function SettingsPage({
               autoCapitalize="none"
               spellCheck={false}
               value={password}
-              onValueChange={value => { accountRequest.current++; setPassword(value); }}
+              onValueChange={value => { accountRequest.current++; accountDirty.current = true; setPassword(value); }}
               onKeyDown={passwordKeys}
             />
-            <Button type="button" size="sm" className="password-tool" aria-label={t("چسباندن گذرواژه")} title={t("چسباندن گذرواژه")} onClick={requestPaste}>
-              <Glyph path={clipboard}/>
-            </Button>
             <Button
               type="button"
               size="sm"
@@ -167,11 +268,9 @@ export function SettingsPage({
               <Glyph path={passwordVisible ? eye + "M3 3l18 18" : eye}/>
             </Button>
           </div>
-          <Button size="sm" type="submit" aria-busy={state.saving || undefined} aria-disabled={state.saving || undefined} disabled={!username || !password}>
-            {t("ذخیرهٔ حساب")}
-          </Button>
         </form>
-      </details>
+      </SettingsDisclosure>
+      <AvalaiKeySettings active={!hidden && panelVisible} status={state.avalaiKeyStatus} flushKey={flushKey} t={t}/>
     </section>
   );
 }
