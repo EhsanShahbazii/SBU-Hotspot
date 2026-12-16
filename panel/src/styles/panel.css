@@ -7,7 +7,7 @@ main[lang="fa"] :is(button, input, .traffic-label, .traffic-total, .connected-du
 html, body { margin: 0; background: transparent; }
 html { overflow-x: hidden; scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
-main { isolation: isolate; position: relative; overflow: clip; padding: 14px; color: var(--ink); -webkit-user-select: none; user-select: none; --ink: #192032; --muted: #505c70; --line: #68799733; --lg-fill: #315fcc; }
+main { isolation: isolate; position: relative; overflow: clip; border-radius: 22px; padding: 14px; color: var(--ink); -webkit-user-select: none; user-select: none; --ink: #192032; --muted: #505c70; --line: #68799733; --lg-fill: #315fcc; }
 main :is(input, textarea) { -webkit-user-select: text; user-select: text; }
 main[data-theme="light"] { color-scheme: light; }
 main[data-theme="dark"] { color-scheme: dark; }

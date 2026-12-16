@@ -52,10 +52,18 @@ final class GlassPanel: NSViewController, WKScriptMessageHandler, WKNavigationDe
         web.navigationDelegate = self
         web.autoresizingMask = [.width, .height]
         let radius: CGFloat = 22
+        web.wantsLayer = true
+        web.layer?.cornerRadius = radius
+        web.layer?.cornerCurve = .continuous
+        web.layer?.masksToBounds = true
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: web.frame)
             glass.style = .regular
             glass.cornerRadius = radius
+            glass.wantsLayer = true
+            glass.layer?.cornerRadius = radius
+            glass.layer?.cornerCurve = .continuous
+            glass.layer?.masksToBounds = true
             glass.contentView = web
             view = glass
         } else {
